@@ -240,6 +240,32 @@ export const REMOTE_KEY_MAPS: Record<string, RemoteKeyMap> = {
         home: 'HOME',
         menu: 'MENU',
     },
+    // Roku (roku integration) — ECP keypress names (PascalCase). No dedicated
+    // "menu" key; Info (the * button) is the closest. Untested locally.
+    roku: {
+        up: 'Up',
+        down: 'Down',
+        left: 'Left',
+        right: 'Right',
+        ok: 'Select',
+        back: 'Back',
+        home: 'Home',
+        menu: 'Info',
+    },
+    // Amazon Fire TV (androidtv integration, ADB) — named key events. Best-effort
+    // and untested; this integration's remote support varies by version, and many
+    // Fire TVs expose no `remote.*` entity at all (in which case the d-pad simply
+    // never shows). Correct these if a real Fire TV key misfires.
+    androidtv: {
+        up: 'UP',
+        down: 'DOWN',
+        left: 'LEFT',
+        right: 'RIGHT',
+        ok: 'CENTER',
+        back: 'BACK',
+        home: 'HOME',
+        menu: 'MENU',
+    },
 };
 
 /**

@@ -161,9 +161,11 @@ Each item is committed on its own once done.
       PascalCase), `webostv` (LG upper-case buttons). Playback-only platforms
       (Music Assistant, Cast, Plex, DLNA DMR, Spotify) have no nav remote → no
       d-pad, as intended.
-- [ ] Extend the d-pad key map to further platforms if devices appear (Roku,
-      Fire TV, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in `remoteControls.ts`.
-      Bravia/webOS command strings are best-effort — correct if a key misfires.
+- [x] Pre-loaded "back pocket" maps for devices the user doesn't own yet:
+      `roku` (ECP keypress) and `androidtv` (Fire TV, ADB key events). Untested
+      locally — Bravia/webOS/Roku/Fire-TV strings are best-effort; correct if a
+      key misfires on real hardware. `REMOTE_KEY_MAPS` in `remoteControls.ts`.
+- [ ] Add Kodi / other remote integrations if they ever show up.
 - [ ] **Music Assistant duplicate devices:** MA layers a second "+"-suffixed
       `media_player` over most Cast/AirPlay/Apple TV devices, so the Device
       picker shows e.g. "Living Room TV" twice. Decide whether to dedupe

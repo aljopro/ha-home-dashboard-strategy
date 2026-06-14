@@ -239,6 +239,19 @@ describe('getRemoteKeyMap', () => {
         expect(map?.home).toBe('HOME');
     });
 
+    it('returns the Roku key map (ECP keypress names)', () => {
+        const map = getRemoteKeyMap(hassWithRemote('roku'), 'remote.tv');
+        expect(map?.ok).toBe('Select');
+        expect(map?.home).toBe('Home');
+        expect(map?.menu).toBe('Info');
+    });
+
+    it('returns the Fire TV (androidtv) best-effort key map', () => {
+        const map = getRemoteKeyMap(hassWithRemote('androidtv'), 'remote.tv');
+        expect(map?.ok).toBe('CENTER');
+        expect(map?.up).toBe('UP');
+    });
+
     it('returns null for an unknown or missing platform', () => {
         expect(getRemoteKeyMap(hassWithRemote('some_other'), 'remote.tv')).toBeNull();
         expect(getRemoteKeyMap(hassWithRemote(undefined), 'remote.tv')).toBeNull();
