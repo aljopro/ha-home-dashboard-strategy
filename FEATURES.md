@@ -132,6 +132,30 @@ Complexity: medium-high (first stateful/interactive card; localStorage; companio
 remote resolution). The picker + persistence is the novel part — the button grid
 is mechanical.
 
+### Remote — live refinements (running list from in-HA testing)
+
+Tracked here so nothing is lost between sessions. Newest requests at the bottom.
+Each item is committed on its own once done.
+
+- [x] Picker menu wouldn't close after choosing a room/device — defer the
+      selection one tick so `ha-select` finishes its own close cycle before we
+      re-render. (commit 49d97f1)
+- [x] Center the remote in the wide subview instead of stretching full-width —
+      card capped at 420px, `margin: 0 auto`, topline centered. (49d97f1)
+- [x] Mute button shows the muted glyph when `is_volume_muted` is set **or**
+      `volume_level === 0`; toggle still flips the real mute flag. (49d97f1)
+- [x] D-pad sent generic `UP`/`DOWN`… which `androidtv_remote` rejects
+      ("RemoteKeyCode has no value defined for KEYCODE_UP"). Added a
+      per-platform key map (`androidtv_remote` → `DPAD_*`, `apple_tv` → pyatv
+      names); buttons with no defined keycode for the remote's platform are
+      hidden, and the whole d-pad is hidden for an unmapped platform. (49d97f1)
+- [ ] **Media browse / source:** when the selected player supports media
+      browsing, surface a way to open HA's media browser for it (the source list
+      is already a picker when `source_list` exists). _In progress._
+- [ ] Extend the d-pad key map to more platforms as we hit them (webOS, Roku,
+      Fire TV, Sony Bravia, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in
+      `remoteControls.ts`.
+
 ---
 
 ## Maintenance View + Summary
