@@ -146,7 +146,10 @@ export class RemoteCard extends LitElement {
                         ${repeat(
                             rooms,
                             (r) => r.id,
-                            (r) => html`<ha-list-item .value=${r.id}>${r.name}</ha-list-item>`
+                            (r) =>
+                                html`<ha-list-item .value=${r.id} @click=${() => this._selectRoom(r.id)}
+                                    >${r.name}</ha-list-item
+                                >`
                         )}
                     </ha-select>
                     <ha-select
@@ -162,7 +165,10 @@ export class RemoteCard extends LitElement {
                         ${repeat(
                             players,
                             (p) => p.id,
-                            (p) => html`<ha-list-item .value=${p.id}>${p.name}</ha-list-item>`
+                            (p) =>
+                                html`<ha-list-item .value=${p.id} @click=${() => this._selectPlayer(p.id)}
+                                    >${p.name}</ha-list-item
+                                >`
                         )}
                     </ha-select>
                 </div>
@@ -227,7 +233,10 @@ export class RemoteCard extends LitElement {
                           ${repeat(
                               sources,
                               (s) => s,
-                              (s) => html`<ha-list-item .value=${s}>${s}</ha-list-item>`
+                              (s) =>
+                                  html`<ha-list-item .value=${s} @click=${() => this._selectSource(s)}
+                                      >${s}</ha-list-item
+                                  >`
                           )}
                       </ha-select>
                   `
@@ -294,29 +303,44 @@ export class RemoteCard extends LitElement {
         return '';
     }
 
-    private _onRoomSelected = (ev: Event): void => {
-        const value = this._selectValue(ev, this._rooms);
-        if (!value || value === this._room) return;
-        this._room = value;
+    // Direct setters are the reliable path: each `ha-list-item` calls these from
+    // its own `@click` with the value in closure, so we never depend on how a
+    // given `ha-select` version surfaces the selection. The select-level
+    // `selected` handlers resolve a value (newer ha-select) and feed the same
+    // setters, which are idempotent.
+
+    private _selectRoom(id: string): void {
+        if (!id || id === this._room) return;
+        this._room = id;
         this._player = '';
+    }
+
+    private _selectPlayer(id: string): void {
+        if (!id || id === this._player) return;
+        this._player = id;
+        writeLastPlayer(id);
+    }
+
+    private _selectSource(source: string): void {
+        if (!source) return;
+        const current = this.hass.states?.[this._player]?.attributes?.source;
+        if (source === current) return;
+        this._media('select_source', { source });
+    }
+
+    private _onRoomSelected = (ev: Event): void => {
+        this._selectRoom(this._selectValue(ev, this._rooms));
     };
 
     private _onPlayerSelected = (ev: Event): void => {
-        const value = this._selectValue(ev, this._players);
-        if (!value || value === this._player) return;
-        this._player = value;
-        writeLastPlayer(value);
+        this._selectPlayer(this._selectValue(ev, this._players));
     };
 
     private _onSourceSelected = (ev: Event): void => {
         const sources = ((this.hass.states?.[this._player]?.attributes?.source_list as string[]) ?? []).map((s) => ({
             id: s,
         }));
-        const value = this._selectValue(ev, sources);
-        if (!value) return;
-        const current = this.hass.states?.[this._player]?.attributes?.source;
-        if (value === current) return;
-        this._media('select_source', { source: value });
+        this._selectSource(this._selectValue(ev, sources));
     };
 
     // --- service calls -----------------------------------------------------
