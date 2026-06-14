@@ -30,6 +30,7 @@ import {
     getRemoteKeyMap,
     readLastPlayer,
     resolveCompanionRemote,
+    supportsBrowseMedia,
     writeLastPlayer,
 } from './remoteControls.js';
 import type { PickerOption, RemoteKeyMap } from './remoteControls.js';
@@ -217,6 +218,9 @@ export class RemoteCard extends LitElement {
                 <span class="name" title=${entityName(this.hass, this._player)}>
                     ${entityName(this.hass, this._player)}
                 </span>
+                ${supportsBrowseMedia(state)
+                    ? this._iconButton('mdi:play-box-multiple', 'Browse media', () => this._fireMoreInfo(this._player))
+                    : html`<span class="spacer"></span>`}
             </div>
 
             <div class="transport">
@@ -395,6 +399,15 @@ export class RemoteCard extends LitElement {
         this.hass.callService?.('remote', 'send_command', { entity_id: companion, command });
     }
 
+    /**
+     * Open the player's more-info dialog — HA's media browser and the full
+     * source/controls live there. HA convention: a composed, bubbling
+     * `hass-more-info` event with the entity id.
+     */
+    private _fireMoreInfo(entityId: string): void {
+        this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId } }));
+    }
+
     static styles = css`
         :host {
             display: block;
@@ -431,11 +444,18 @@ export class RemoteCard extends LitElement {
             gap: 12px;
         }
         .name {
+            flex: 1;
+            text-align: center;
             font-weight: 600;
             color: var(--primary-text-color, #212121);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        /* Balances the topline (power left, name centred, browse right) when the
+           player does not support browsing and the browse button is absent. */
+        .spacer {
+            flex: 0 0 44px;
         }
         .transport,
         .volume,

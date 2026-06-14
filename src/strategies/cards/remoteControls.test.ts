@@ -16,6 +16,7 @@ import {
     getRemoteMediaPlayers,
     readLastPlayer,
     resolveCompanionRemote,
+    supportsBrowseMedia,
     writeLastPlayer,
 } from './remoteControls.js';
 import type { HomeAssistant } from '../../types/cards.js';
@@ -118,6 +119,18 @@ describe('resolveCompanionRemote', () => {
     it('returns null when the player has no device or no companion', () => {
         expect(resolveCompanionRemote(sampleHass(), 'media_player.cast')).toBeNull();
         expect(resolveCompanionRemote(sampleHass(), 'media_player.kitchen')).toBeNull();
+    });
+});
+
+describe('supportsBrowseMedia', () => {
+    it('is true when the BROWSE_MEDIA feature bit is set', () => {
+        expect(supportsBrowseMedia({ attributes: { supported_features: 131072 } })).toBe(true);
+        expect(supportsBrowseMedia({ attributes: { supported_features: 131072 | 512 | 16 } })).toBe(true);
+    });
+    it('is false without the bit, or with no state', () => {
+        expect(supportsBrowseMedia({ attributes: { supported_features: 512 | 16 } })).toBe(false);
+        expect(supportsBrowseMedia({ attributes: {} })).toBe(false);
+        expect(supportsBrowseMedia(undefined)).toBe(false);
     });
 });
 

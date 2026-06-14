@@ -76,6 +76,19 @@ export function getPlayersInRoom(hass: HomeAssistant, roomId: string): PickerOpt
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** `MediaPlayerEntityFeature.BROWSE_MEDIA` bit in `attributes.supported_features`. */
+export const MEDIA_FEATURE_BROWSE = 131072;
+
+/**
+ * Whether a media player advertises media browsing (supports the BROWSE_MEDIA
+ * feature). Used to gate the "Browse" button — HA's media browser lives in the
+ * player's more-info dialog, so we only offer it when the player supports it.
+ */
+export function supportsBrowseMedia(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+    const features = Number(state?.attributes?.supported_features ?? 0);
+    return (features & MEDIA_FEATURE_BROWSE) !== 0;
+}
+
 /**
  * The companion `remote.*` entity for a media player — a visible remote entity
  * sharing the player's `device_id`. media_player has no native d-pad, so the

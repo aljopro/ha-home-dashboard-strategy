@@ -225,6 +225,37 @@ describe('mute button', () => {
     });
 });
 
+describe('browse media button', () => {
+    async function cardWithFeatures(supported: number): Promise<RemoteCard> {
+        const hass = baseHass();
+        (hass.states as Record<string, unknown>)['media_player.tv'] = {
+            state: 'playing',
+            attributes: { friendly_name: 'TV', supported_features: supported },
+        };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+        return card;
+    }
+
+    it('renders a Browse button and fires hass-more-info when browsing is supported', async () => {
+        const card = await cardWithFeatures(131072);
+        const browse = card.shadowRoot?.querySelector('.btn[aria-label="Browse media"]') as HTMLButtonElement | null;
+        expect(browse).not.toBeNull();
+
+        let fired: CustomEvent | undefined;
+        card.addEventListener('hass-more-info', (ev) => (fired = ev as CustomEvent));
+        browse?.click();
+        expect(fired?.detail).toEqual({ entityId: 'media_player.tv' });
+        expect(fired?.composed).toBe(true);
+    });
+
+    it('hides the Browse button when browsing is unsupported', async () => {
+        const card = await cardWithFeatures(0);
+        expect(card.shadowRoot?.querySelector('.btn[aria-label="Browse media"]')).toBeNull();
+    });
+});
+
 describe('d-pad gating', () => {
     it('renders the d-pad for a mapped platform and sends the platform keycode', async () => {
         const card = makeCard(baseHass());
