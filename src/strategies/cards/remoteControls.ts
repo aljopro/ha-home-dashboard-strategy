@@ -90,6 +90,59 @@ export function resolveCompanionRemote(hass: HomeAssistant, playerEntityId: stri
     return match?.entity_id ?? null;
 }
 
+/**
+ * Directional / navigation key names for `remote.send_command`, per the remote
+ * entity's integration. The command strings are integration-specific — e.g.
+ * `androidtv_remote` validates each command against its `RemoteKeyCode` enum, so
+ * a generic "UP" throws ("no value defined for name 'KEYCODE_UP'"); it needs
+ * "DPAD_UP". A key omitted from a platform's map means that integration has no
+ * defined code for it, so the button is hidden rather than sent (and would fail).
+ */
+export interface RemoteKeyMap {
+    up?: string;
+    down?: string;
+    left?: string;
+    right?: string;
+    ok?: string;
+    back?: string;
+    home?: string;
+    menu?: string;
+}
+
+export const REMOTE_KEY_MAPS: Record<string, RemoteKeyMap> = {
+    // Android TV / Google TV — commands map to RemoteKeyCode KEYCODE_<command>.
+    androidtv_remote: {
+        up: 'DPAD_UP',
+        down: 'DPAD_DOWN',
+        left: 'DPAD_LEFT',
+        right: 'DPAD_RIGHT',
+        ok: 'DPAD_CENTER',
+        back: 'BACK',
+        home: 'HOME',
+        menu: 'MENU',
+    },
+    // Apple TV (pyatv) — lower-case command names; "menu" is the back button.
+    apple_tv: {
+        up: 'up',
+        down: 'down',
+        left: 'left',
+        right: 'right',
+        ok: 'select',
+        back: 'menu',
+        home: 'home',
+    },
+};
+
+/**
+ * The key map for a companion remote, resolved from its integration `platform`.
+ * Returns `null` when the platform is unknown/unmapped — the caller hides the
+ * d-pad entirely rather than sending commands that the integration will reject.
+ */
+export function getRemoteKeyMap(hass: HomeAssistant, remoteEntityId: string): RemoteKeyMap | null {
+    const platform = hass.entities?.[remoteEntityId]?.platform;
+    return (platform && REMOTE_KEY_MAPS[platform]) || null;
+}
+
 // ---------------------------------------------------------------------------
 // localStorage — the only side-effecting helpers. Every access is wrapped so a
 // private-mode / disabled-storage browser (where `localStorage` throws on touch)

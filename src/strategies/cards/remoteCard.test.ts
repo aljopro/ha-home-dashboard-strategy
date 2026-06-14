@@ -22,7 +22,7 @@ function baseHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
         entities: {
             'media_player.tv': { entity_id: 'media_player.tv', area_id: 'lr', device_id: 'dtv', name: 'TV' },
             'media_player.cast': { entity_id: 'media_player.cast' },
-            'remote.tv': { entity_id: 'remote.tv', device_id: 'dtv' },
+            'remote.tv': { entity_id: 'remote.tv', device_id: 'dtv', platform: 'androidtv_remote' },
         },
         devices: { dtv: { id: 'dtv', area_id: 'lr' } },
         areas: { lr: { area_id: 'lr', name: 'Living Room' } },
@@ -115,16 +115,23 @@ describe('picker selection', () => {
         expect((card as unknown as { _room: string })._room).toBe('lr');
     });
 
-    it('resolves the room from ev.detail.index when no value is exposed (mwc ha-select)', () => {
+    it('selects the room via the per-item setter (the mwc click path)', () => {
         const card = makeCard(baseHass());
-        // populate the cached option lists the index maps into
-        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
-        // index 0 is the first room option (Living Room / 'lr')
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        (card as unknown as { _selectRoom: (id: string) => void })._selectRoom('lr');
+        expect((card as unknown as { _room: string })._room).toBe('lr');
+        expect((card as unknown as { _player: string })._player).toBe('');
+    });
+
+    it('does not act on a selected event that exposes no value (mwc — click path handles it)', () => {
+        const card = makeCard(baseHass());
+        // mwc fires `selected` with only an index; we deliberately ignore it here
+        // so the synchronous mutation does not block the menu from closing.
         (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
             detail: { index: 0 },
             target: {},
         } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('lr');
+        expect((card as unknown as { _room: string })._room).toBe('');
     });
 
     it('ignores an empty selection (menu re-emitting on open)', () => {
@@ -190,18 +197,61 @@ describe('media_player service mapping', () => {
     });
 });
 
+describe('mute button', () => {
+    async function muteLabel(attrs: Record<string, unknown>): Promise<string> {
+        const hass = baseHass();
+        (hass.states as Record<string, unknown>)['media_player.tv'] = {
+            state: 'playing',
+            attributes: { friendly_name: 'TV', ...attrs },
+        };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+        const buttons = Array.from(card.shadowRoot?.querySelectorAll('.volume .btn') ?? []);
+        const mute = buttons.find((b) => /mute/i.test(b.getAttribute('aria-label') ?? ''));
+        return mute?.getAttribute('aria-label') ?? '';
+    }
+
+    it('shows Mute when not muted and volume is up', async () => {
+        expect(await muteLabel({ is_volume_muted: false, volume_level: 0.4 })).toBe('Mute');
+    });
+
+    it('shows Unmute when the mute flag is set', async () => {
+        expect(await muteLabel({ is_volume_muted: true, volume_level: 0.4 })).toBe('Unmute');
+    });
+
+    it('shows Unmute when the volume is 0 even without the mute flag', async () => {
+        expect(await muteLabel({ is_volume_muted: false, volume_level: 0 })).toBe('Unmute');
+    });
+});
+
 describe('d-pad gating', () => {
-    it('renders the d-pad and routes send_command when a companion remote exists', async () => {
+    it('renders the d-pad for a mapped platform and sends the platform keycode', async () => {
         const card = makeCard(baseHass());
         (card as unknown as { _player: string })._player = 'media_player.tv';
         await mount(card);
         expect(card.shadowRoot?.querySelector('.dpad')).not.toBeNull();
 
-        (card as unknown as { _command: (c: string) => void })._command('UP');
+        // androidtv_remote maps "up" → "DPAD_UP", not the generic "UP".
+        const up = card.shadowRoot?.querySelector('.cell.up .btn') as HTMLButtonElement | null;
+        up?.click();
         expect(card.hass.callService as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('remote', 'send_command', {
             entity_id: 'remote.tv',
-            command: 'UP',
+            command: 'DPAD_UP',
         });
+    });
+
+    it('hides the d-pad when the companion remote platform is unmapped', async () => {
+        const hass = baseHass();
+        (hass.entities as Record<string, unknown>)['remote.tv'] = {
+            entity_id: 'remote.tv',
+            device_id: 'dtv',
+            platform: 'some_unknown_remote',
+        };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+        expect(card.shadowRoot?.querySelector('.dpad')).toBeNull();
     });
 
     it('hides the d-pad and sends nothing when there is no companion remote', async () => {
@@ -216,7 +266,7 @@ describe('d-pad gating', () => {
         await mount(card);
         expect(card.shadowRoot?.querySelector('.dpad')).toBeNull();
 
-        (card as unknown as { _command: (c: string) => void })._command('UP');
+        (card as unknown as { _command: (c: string | undefined) => void })._command('DPAD_UP');
         expect(hass.callService).not.toHaveBeenCalled();
     });
 });

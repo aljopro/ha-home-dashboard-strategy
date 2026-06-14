@@ -12,6 +12,7 @@ import {
     buildRoomOptions,
     entityName,
     getPlayersInRoom,
+    getRemoteKeyMap,
     getRemoteMediaPlayers,
     readLastPlayer,
     resolveCompanionRemote,
@@ -117,6 +118,32 @@ describe('resolveCompanionRemote', () => {
     it('returns null when the player has no device or no companion', () => {
         expect(resolveCompanionRemote(sampleHass(), 'media_player.cast')).toBeNull();
         expect(resolveCompanionRemote(sampleHass(), 'media_player.kitchen')).toBeNull();
+    });
+});
+
+describe('getRemoteKeyMap', () => {
+    function hassWithRemote(platform: string | undefined): HomeAssistant {
+        return {
+            entities: { 'remote.tv': { entity_id: 'remote.tv', platform } },
+        } as unknown as HomeAssistant;
+    }
+
+    it('returns the androidtv key map (DPAD_* codes)', () => {
+        const map = getRemoteKeyMap(hassWithRemote('androidtv_remote'), 'remote.tv');
+        expect(map?.up).toBe('DPAD_UP');
+        expect(map?.ok).toBe('DPAD_CENTER');
+    });
+
+    it('returns the apple_tv key map (lower-case codes)', () => {
+        const map = getRemoteKeyMap(hassWithRemote('apple_tv'), 'remote.tv');
+        expect(map?.ok).toBe('select');
+        expect(map?.back).toBe('menu');
+        expect(map?.menu).toBeUndefined();
+    });
+
+    it('returns null for an unknown or missing platform', () => {
+        expect(getRemoteKeyMap(hassWithRemote('some_other'), 'remote.tv')).toBeNull();
+        expect(getRemoteKeyMap(hassWithRemote(undefined), 'remote.tv')).toBeNull();
     });
 });
 

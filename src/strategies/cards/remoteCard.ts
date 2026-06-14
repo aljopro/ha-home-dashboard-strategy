@@ -27,19 +27,29 @@ import {
     buildRoomOptions,
     entityName,
     getPlayersInRoom,
+    getRemoteKeyMap,
     readLastPlayer,
     resolveCompanionRemote,
     writeLastPlayer,
 } from './remoteControls.js';
-import type { PickerOption } from './remoteControls.js';
+import type { PickerOption, RemoteKeyMap } from './remoteControls.js';
 
-/** Generic directional/navigation commands sent via `remote.send_command`. */
-const DPAD: ReadonlyArray<{ cmd: string; icon: string; label: string; cell: string }> = [
-    { cmd: 'UP', icon: 'mdi:chevron-up', label: 'Up', cell: 'up' },
-    { cmd: 'LEFT', icon: 'mdi:chevron-left', label: 'Left', cell: 'left' },
-    { cmd: 'ENTER', icon: 'mdi:circle-medium', label: 'OK', cell: 'ok' },
-    { cmd: 'RIGHT', icon: 'mdi:chevron-right', label: 'Right', cell: 'right' },
-    { cmd: 'DOWN', icon: 'mdi:chevron-down', label: 'Down', cell: 'down' },
+/** D-pad cells keyed by `RemoteKeyMap` slot; a cell renders only when mapped. */
+type DpadKey = 'up' | 'down' | 'left' | 'right' | 'ok';
+const DPAD: ReadonlyArray<{ key: DpadKey; icon: string; label: string; cell: string }> = [
+    { key: 'up', icon: 'mdi:chevron-up', label: 'Up', cell: 'up' },
+    { key: 'left', icon: 'mdi:chevron-left', label: 'Left', cell: 'left' },
+    { key: 'ok', icon: 'mdi:circle-medium', label: 'OK', cell: 'ok' },
+    { key: 'right', icon: 'mdi:chevron-right', label: 'Right', cell: 'right' },
+    { key: 'down', icon: 'mdi:chevron-down', label: 'Down', cell: 'down' },
+];
+
+/** Bottom navigation row, also keyed by `RemoteKeyMap` slot. */
+type NavKey = 'back' | 'home' | 'menu';
+const NAV: ReadonlyArray<{ key: NavKey; icon: string; label: string }> = [
+    { key: 'back', icon: 'mdi:arrow-left', label: 'Back' },
+    { key: 'home', icon: 'mdi:home', label: 'Home' },
+    { key: 'menu', icon: 'mdi:menu', label: 'Menu' },
 ];
 
 export class RemoteCard extends LitElement {
@@ -147,7 +157,9 @@ export class RemoteCard extends LitElement {
                             rooms,
                             (r) => r.id,
                             (r) =>
-                                html`<ha-list-item .value=${r.id} @click=${() => this._selectRoom(r.id)}
+                                html`<ha-list-item
+                                    .value=${r.id}
+                                    @click=${() => this._pick(() => this._selectRoom(r.id))}
                                     >${r.name}</ha-list-item
                                 >`
                         )}
@@ -166,7 +178,9 @@ export class RemoteCard extends LitElement {
                             players,
                             (p) => p.id,
                             (p) =>
-                                html`<ha-list-item .value=${p.id} @click=${() => this._selectPlayer(p.id)}
+                                html`<ha-list-item
+                                    .value=${p.id}
+                                    @click=${() => this._pick(() => this._selectPlayer(p.id))}
                                     >${p.name}</ha-list-item
                                 >`
                         )}
@@ -184,10 +198,16 @@ export class RemoteCard extends LitElement {
     private _renderPad(state: { state: string; attributes: Record<string, unknown> }) {
         const isPlaying = state.state === 'playing';
         const isOff = state.state === 'off' || state.state === 'standby' || state.state === 'unavailable';
-        const muted = Boolean(state.attributes.is_volume_muted);
+        // The real mute flag drives the toggle; the icon also reads as muted when
+        // the volume is at 0, since that is silent in practice.
+        const mutedFlag = Boolean(state.attributes.is_volume_muted);
+        const showMuted = mutedFlag || state.attributes.volume_level === 0;
         const sources = (state.attributes.source_list as string[] | undefined) ?? [];
         const currentSource = (state.attributes.source as string | undefined) ?? '';
         const companion = resolveCompanionRemote(this.hass, this._player);
+        // Only show the d-pad when we have a defined key map for the companion
+        // remote's integration; otherwise its commands would be rejected.
+        const keyMap = companion ? getRemoteKeyMap(this.hass, companion) : null;
 
         return html`
             <div class="topline">
@@ -211,10 +231,10 @@ export class RemoteCard extends LitElement {
             <div class="volume">
                 ${this._iconButton('mdi:volume-minus', 'Volume down', () => this._media('volume_down'))}
                 ${this._iconButton(
-                    muted ? 'mdi:volume-off' : 'mdi:volume-high',
-                    muted ? 'Unmute' : 'Mute',
-                    () => this._media('volume_mute', { is_volume_muted: !muted }),
-                    { active: muted }
+                    showMuted ? 'mdi:volume-off' : 'mdi:volume-high',
+                    showMuted ? 'Unmute' : 'Mute',
+                    () => this._media('volume_mute', { is_volume_muted: !mutedFlag }),
+                    { active: showMuted }
                 )}
                 ${this._iconButton('mdi:volume-plus', 'Volume up', () => this._media('volume_up'))}
             </div>
@@ -234,34 +254,44 @@ export class RemoteCard extends LitElement {
                               sources,
                               (s) => s,
                               (s) =>
-                                  html`<ha-list-item .value=${s} @click=${() => this._selectSource(s)}
+                                  html`<ha-list-item .value=${s} @click=${() => this._pick(() => this._selectSource(s))}
                                       >${s}</ha-list-item
                                   >`
                           )}
                       </ha-select>
                   `
                 : nothing}
-            ${companion ? this._renderDpad() : nothing}
+            ${keyMap ? this._renderDpad(keyMap) : nothing}
         `;
     }
 
-    private _renderDpad() {
+    private _renderDpad(keyMap: RemoteKeyMap) {
+        const dpadCells = DPAD.filter((b) => keyMap[b.key]);
+        const navButtons = NAV.filter((b) => keyMap[b.key]);
+        if (dpadCells.length === 0 && navButtons.length === 0) return nothing;
+
         return html`
-            <div class="dpad">
-                ${repeat(
-                    DPAD,
-                    (b) => b.cmd,
-                    (b) =>
-                        html`<div class="cell ${b.cell}">
-                            ${this._iconButton(b.icon, b.label, () => this._command(b.cmd))}
-                        </div>`
-                )}
-            </div>
-            <div class="navrow">
-                ${this._iconButton('mdi:arrow-left', 'Back', () => this._command('BACK'))}
-                ${this._iconButton('mdi:home', 'Home', () => this._command('HOME'))}
-                ${this._iconButton('mdi:menu', 'Menu', () => this._command('MENU'))}
-            </div>
+            ${dpadCells.length > 0
+                ? html`<div class="dpad">
+                      ${repeat(
+                          dpadCells,
+                          (b) => b.key,
+                          (b) =>
+                              html`<div class="cell ${b.cell}">
+                                  ${this._iconButton(b.icon, b.label, () => this._command(keyMap[b.key]))}
+                              </div>`
+                      )}
+                  </div>`
+                : nothing}
+            ${navButtons.length > 0
+                ? html`<div class="navrow">
+                      ${repeat(
+                          navButtons,
+                          (b) => b.key,
+                          (b) => this._iconButton(b.icon, b.label, () => this._command(keyMap[b.key]))
+                      )}
+                  </div>`
+                : nothing}
         `;
     }
 
@@ -288,26 +318,35 @@ export class RemoteCard extends LitElement {
     // --- selection handlers ------------------------------------------------
 
     /**
-     * Resolve the chosen value from an `ha-select` `selected` event across the
-     * versions HA has shipped: newer builds put it on `ev.detail.value`, the
-     * mwc-era select exposes it as the element's `.value`, and as a last resort
-     * `ev.detail.index` maps into the option list we rendered. Returns '' when
-     * nothing resolves (e.g. the menu re-emitting on open).
+     * Resolve the chosen value from an `ha-select` `selected` event for builds
+     * that surface it directly (`ev.detail.value` or the element's `.value`). The
+     * mwc-era select exposes neither here — that path is covered by the per-item
+     * `@click` (see `_pick`), so we deliberately do NOT index-map here: doing so
+     * would mutate state synchronously on mwc and prevent the menu from closing.
      */
-    private _selectValue(ev: Event, options: ReadonlyArray<{ id: string }>): string {
-        const detail = (ev as CustomEvent).detail as { value?: unknown; index?: number } | undefined;
+    private _selectValue(ev: Event): string {
+        const detail = (ev as CustomEvent).detail as { value?: unknown } | undefined;
         if (typeof detail?.value === 'string' && detail.value) return detail.value;
         const target = ev.target as { value?: unknown } | null;
-        if (typeof target?.value === 'string' && target.value) return target.value;
-        if (typeof detail?.index === 'number' && detail.index >= 0) return options[detail.index]?.id ?? '';
-        return '';
+        return typeof target?.value === 'string' ? target.value : '';
     }
 
-    // Direct setters are the reliable path: each `ha-list-item` calls these from
-    // its own `@click` with the value in closure, so we never depend on how a
-    // given `ha-select` version surfaces the selection. The select-level
-    // `selected` handlers resolve a value (newer ha-select) and feed the same
-    // setters, which are idempotent.
+    /**
+     * Run a selection one tick later. Selecting from an `ha-select` menu mutates
+     * our reactive state, which re-renders the select's light-DOM children; doing
+     * that synchronously inside the item's click interrupts mwc-select's own
+     * close cycle and leaves the menu open. Deferring lets the menu finish
+     * closing before we re-render.
+     */
+    private _pick(fn: () => void): void {
+        window.setTimeout(fn, 0);
+    }
+
+    // Direct setters are the reliable selection path: each `ha-list-item` calls
+    // these from its own `@click` (via `_pick`) with the value in closure, so we
+    // never depend on how a given `ha-select` version surfaces the selection. The
+    // select-level `selected` handlers feed the same idempotent setters for the
+    // builds that do expose a value.
 
     private _selectRoom(id: string): void {
         if (!id || id === this._room) return;
@@ -329,18 +368,15 @@ export class RemoteCard extends LitElement {
     }
 
     private _onRoomSelected = (ev: Event): void => {
-        this._selectRoom(this._selectValue(ev, this._rooms));
+        this._selectRoom(this._selectValue(ev));
     };
 
     private _onPlayerSelected = (ev: Event): void => {
-        this._selectPlayer(this._selectValue(ev, this._players));
+        this._selectPlayer(this._selectValue(ev));
     };
 
     private _onSourceSelected = (ev: Event): void => {
-        const sources = ((this.hass.states?.[this._player]?.attributes?.source_list as string[]) ?? []).map((s) => ({
-            id: s,
-        }));
-        this._selectSource(this._selectValue(ev, sources));
+        this._selectSource(this._selectValue(ev));
     };
 
     // --- service calls -----------------------------------------------------
@@ -351,15 +387,23 @@ export class RemoteCard extends LitElement {
         this.hass.callService?.('media_player', service, { entity_id: this._player, ...data });
     }
 
-    /** Send a generic key via the companion remote's `remote.send_command`. */
-    private _command(command: string): void {
+    /** Send a platform-specific key via the companion remote's `remote.send_command`. */
+    private _command(command: string | undefined): void {
+        if (!command) return;
         const companion = resolveCompanionRemote(this.hass, this._player);
         if (!companion) return;
         this.hass.callService?.('remote', 'send_command', { entity_id: companion, command });
     }
 
     static styles = css`
+        :host {
+            display: block;
+        }
         ha-card {
+            /* A remote is a tall, narrow control — constrain and center it in the
+               wide subview rather than stretching across the full width. */
+            max-width: 420px;
+            margin: 0 auto;
             padding: 16px;
             display: flex;
             flex-direction: column;
@@ -383,6 +427,7 @@ export class RemoteCard extends LitElement {
         .topline {
             display: flex;
             align-items: center;
+            justify-content: center;
             gap: 12px;
         }
         .name {
