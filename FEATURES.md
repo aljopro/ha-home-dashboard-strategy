@@ -149,9 +149,9 @@ Each item is committed on its own once done.
       per-platform key map (`androidtv_remote` → `DPAD_*`, `apple_tv` → pyatv
       names); buttons with no defined keycode for the remote's platform are
       hidden, and the whole d-pad is hidden for an unmapped platform. (49d97f1)
-- [ ] **Media browse / source:** when the selected player supports media
-      browsing, surface a way to open HA's media browser for it (the source list
-      is already a picker when `source_list` exists). _In progress._
+- [x] **Media browse / source:** Browse button (gated on the BROWSE_MEDIA
+      feature) opens the player's more-info dialog where HA's media browser
+      lives; source remains a picker when `source_list` exists. (commit 7f21221)
 - [ ] Extend the d-pad key map to more platforms as we hit them (webOS, Roku,
       Fire TV, Sony Bravia, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in
       `remoteControls.ts`.
