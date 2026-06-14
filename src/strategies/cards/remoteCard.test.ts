@@ -225,6 +225,40 @@ describe('mute button', () => {
     });
 });
 
+describe('now playing header', () => {
+    async function renderWith(attrs: Record<string, unknown>): Promise<RemoteCard> {
+        const hass = baseHass();
+        (hass.states as Record<string, unknown>)['media_player.tv'] = { state: 'playing', attributes: attrs };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+        return card;
+    }
+
+    it('renders cover art, title, subtitle and a progress bar', async () => {
+        const card = await renderWith({
+            entity_picture: '/api/media_player_proxy/x',
+            media_title: 'Song',
+            media_artist: 'Artist',
+            media_position: 30,
+            media_duration: 120,
+        });
+        const art = card.shadowRoot?.querySelector('.art') as HTMLImageElement | null;
+        expect(art?.getAttribute('src')).toBe('/api/media_player_proxy/x');
+        expect(card.shadowRoot?.querySelector('.np-title')?.textContent).toContain('Song');
+        expect(card.shadowRoot?.querySelector('.np-sub')?.textContent).toContain('Artist');
+        const bar = card.shadowRoot?.querySelector('.progress .bar') as HTMLElement | null;
+        // the browser normalises "25.00%" → "25%"
+        expect(bar?.style.width).toBe('25%');
+    });
+
+    it('omits the now-playing block when nothing is playing', async () => {
+        const card = await renderWith({ friendly_name: 'TV' });
+        expect(card.shadowRoot?.querySelector('.nowplaying')).toBeNull();
+        expect(card.shadowRoot?.querySelector('.progress')).toBeNull();
+    });
+});
+
 describe('browse media button', () => {
     async function cardWithFeatures(supported: number): Promise<RemoteCard> {
         const hass = baseHass();

@@ -152,9 +152,15 @@ Each item is committed on its own once done.
 - [x] **Media browse / source:** Browse button (gated on the BROWSE_MEDIA
       feature) opens the player's more-info dialog where HA's media browser
       lives; source remains a picker when `source_list` exists. (commit 7f21221)
+- [x] **Now-playing parity with the media-control card:** cover art + title +
+      subtitle (artist / series·SxEx / album / channel) and a live progress bar
+      (interpolated from `media_position_updated_at`, ticked by a 1s timer while
+      playing). Pure `nowPlaying` / `mediaProgress` helpers.
 - [ ] Extend the d-pad key map to more platforms as we hit them (webOS, Roku,
       Fire TV, Sony Bravia, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in
       `remoteControls.ts`.
+- [ ] Further media-control parity ideas (deferred): seek-by-tapping the
+      progress bar, shuffle/repeat toggles, grouping/join, sound-mode select.
 
 ---
 

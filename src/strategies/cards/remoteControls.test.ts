@@ -14,6 +14,8 @@ import {
     getPlayersInRoom,
     getRemoteKeyMap,
     getRemoteMediaPlayers,
+    mediaProgress,
+    nowPlaying,
     readLastPlayer,
     resolveCompanionRemote,
     supportsBrowseMedia,
@@ -119,6 +121,75 @@ describe('resolveCompanionRemote', () => {
     it('returns null when the player has no device or no companion', () => {
         expect(resolveCompanionRemote(sampleHass(), 'media_player.cast')).toBeNull();
         expect(resolveCompanionRemote(sampleHass(), 'media_player.kitchen')).toBeNull();
+    });
+});
+
+describe('nowPlaying', () => {
+    it('uses media_title as the title and stitches artist/album into the subtitle', () => {
+        const np = nowPlaying({
+            state: 'playing',
+            attributes: {
+                entity_picture: '/api/media_player_proxy/x',
+                media_title: 'Song',
+                media_artist: 'Artist',
+                media_album_name: 'Album',
+            },
+        });
+        expect(np).toEqual({ image: '/api/media_player_proxy/x', title: 'Song', subtitle: 'Artist · Album' });
+    });
+
+    it('formats a TV series with season/episode', () => {
+        const np = nowPlaying({
+            state: 'playing',
+            attributes: { media_title: 'Pilot', media_series_title: 'Show', media_season: 1, media_episode: 3 },
+        });
+        expect(np.title).toBe('Pilot');
+        expect(np.subtitle).toBe('Show · S1E3');
+    });
+
+    it('falls back to app_name and yields nulls when nothing is set', () => {
+        expect(nowPlaying({ attributes: { app_name: 'Spotify' } })).toEqual({
+            image: null,
+            title: 'Spotify',
+            subtitle: null,
+        });
+        expect(nowPlaying({ attributes: {} })).toEqual({ image: null, title: null, subtitle: null });
+        expect(nowPlaying(undefined)).toEqual({ image: null, title: null, subtitle: null });
+    });
+});
+
+describe('mediaProgress', () => {
+    it('returns the static position/duration fraction when paused', () => {
+        const f = mediaProgress({ state: 'paused', attributes: { media_position: 30, media_duration: 120 } });
+        expect(f).toBeCloseTo(0.25, 5);
+    });
+
+    it('interpolates from media_position_updated_at while playing', () => {
+        const updated = '2026-01-01T00:00:00Z';
+        const now = Date.parse(updated) + 30_000; // 30s later
+        const f = mediaProgress(
+            {
+                state: 'playing',
+                attributes: { media_position: 0, media_duration: 60, media_position_updated_at: updated },
+            },
+            now
+        );
+        expect(f).toBeCloseTo(0.5, 5);
+    });
+
+    it('clamps to 1 and returns null without a duration', () => {
+        const updated = '2026-01-01T00:00:00Z';
+        const now = Date.parse(updated) + 999_000;
+        expect(
+            mediaProgress(
+                {
+                    state: 'playing',
+                    attributes: { media_position: 50, media_duration: 60, media_position_updated_at: updated },
+                },
+                now
+            )
+        ).toBe(1);
+        expect(mediaProgress({ state: 'playing', attributes: {} })).toBeNull();
     });
 });
 

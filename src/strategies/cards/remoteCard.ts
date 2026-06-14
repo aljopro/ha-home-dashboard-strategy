@@ -28,6 +28,8 @@ import {
     entityName,
     getPlayersInRoom,
     getRemoteKeyMap,
+    mediaProgress,
+    nowPlaying,
     readLastPlayer,
     resolveCompanionRemote,
     supportsBrowseMedia,
@@ -78,10 +80,44 @@ export class RemoteCard extends LitElement {
     private _rooms: PickerOption[] = [];
     private _players: PickerOption[] = [];
 
+    /** Ticks the progress bar forward while media is playing. */
+    private _progressTimer?: ReturnType<typeof setInterval>;
+
     constructor() {
         super();
         this._room = '';
         this._player = '';
+    }
+
+    disconnectedCallback(): void {
+        super.disconnectedCallback();
+        this._stopProgressTimer();
+    }
+
+    /**
+     * Run a 1s timer only while the selected player is playing timed media, so
+     * the progress bar advances between state pushes. Started/stopped from
+     * `updated` based on the current state.
+     */
+    private _syncProgressTimer(): void {
+        const state = this._player ? this.hass?.states?.[this._player] : undefined;
+        const ticking = state?.state === 'playing' && Number(state.attributes?.media_duration) > 0;
+        if (ticking && !this._progressTimer) {
+            this._progressTimer = setInterval(() => this.requestUpdate(), 1000);
+        } else if (!ticking && this._progressTimer) {
+            this._stopProgressTimer();
+        }
+    }
+
+    private _stopProgressTimer(): void {
+        if (this._progressTimer) {
+            clearInterval(this._progressTimer);
+            this._progressTimer = undefined;
+        }
+    }
+
+    protected updated(): void {
+        this._syncProgressTimer();
     }
 
     /** Lovelace calls this with the card config. The remote card takes none. */
@@ -223,6 +259,8 @@ export class RemoteCard extends LitElement {
                     : html`<span class="spacer"></span>`}
             </div>
 
+            ${this._renderNowPlaying(state)}
+
             <div class="transport">
                 ${this._iconButton('mdi:skip-previous', 'Previous', () => this._media('media_previous_track'))}
                 ${this._iconButton(isPlaying ? 'mdi:pause' : 'mdi:play', isPlaying ? 'Pause' : 'Play', () =>
@@ -266,6 +304,33 @@ export class RemoteCard extends LitElement {
                   `
                 : nothing}
             ${keyMap ? this._renderDpad(keyMap) : nothing}
+        `;
+    }
+
+    /**
+     * Now-playing header: cover art + title/subtitle + a progress bar — mirroring
+     * the built-in media-control card so the remote shows what's playing. Renders
+     * nothing when there is no media (no art and no title).
+     */
+    private _renderNowPlaying(state: { state: string; attributes: Record<string, unknown> }) {
+        const np = nowPlaying(state);
+        if (!np.image && !np.title) return nothing;
+
+        const fraction = mediaProgress(state);
+
+        return html`
+            <div class="nowplaying">
+                ${np.image ? html`<img class="art" src=${np.image} alt="" referrerpolicy="no-referrer" />` : nothing}
+                <div class="meta">
+                    ${np.title ? html`<span class="np-title" title=${np.title}>${np.title}</span>` : nothing}
+                    ${np.subtitle ? html`<span class="np-sub" title=${np.subtitle}>${np.subtitle}</span>` : nothing}
+                </div>
+            </div>
+            ${fraction !== null
+                ? html`<div class="progress">
+                      <div class="bar" style="width: ${(fraction * 100).toFixed(2)}%"></div>
+                  </div>`
+                : nothing}
         `;
     }
 
@@ -456,6 +521,50 @@ export class RemoteCard extends LitElement {
            player does not support browsing and the browse button is absent. */
         .spacer {
             flex: 0 0 44px;
+        }
+        .nowplaying {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+        .art {
+            width: 56px;
+            height: 56px;
+            border-radius: 8px;
+            object-fit: cover;
+            flex: 0 0 auto;
+            background: var(--secondary-background-color, #e0e0e0);
+        }
+        .meta {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .np-title {
+            font-weight: 600;
+            color: var(--primary-text-color, #212121);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .np-sub {
+            font-size: 0.85rem;
+            color: var(--secondary-text-color, #727272);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .progress {
+            height: 4px;
+            border-radius: 2px;
+            background: var(--divider-color, #bdbdbd);
+            overflow: hidden;
+        }
+        .bar {
+            height: 100%;
+            background: var(--primary-color, #03a9f4);
+            transition: width 1s linear;
         }
         .transport,
         .volume,

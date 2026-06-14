@@ -76,6 +76,80 @@ export function getPlayersInRoom(hass: HomeAssistant, roomId: string): PickerOpt
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** A minimal state shape for the now-playing helpers. */
+interface PlayerState {
+    state?: string;
+    attributes?: Record<string, unknown>;
+}
+
+/** Now-playing summary derived from a media player's attributes. */
+export interface NowPlaying {
+    /** Album / cover art URL (HA proxies it onto `entity_picture`), or null. */
+    image: string | null;
+    /** Primary line — the track / episode / app, or null when nothing is set. */
+    title: string | null;
+    /** Secondary line — artist / series+episode / album / channel, or null. */
+    subtitle: string | null;
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
+
+/**
+ * Derive the now-playing image/title/subtitle from a player state, mirroring the
+ * built-in media-control card's header: title is the track/episode (falling back
+ * to the app), subtitle stitches the most useful context (artist, series+S/E,
+ * album, channel). All fields are independently nullable.
+ */
+export function nowPlaying(state: PlayerState | undefined): NowPlaying {
+    const a = state?.attributes ?? {};
+    const title = str(a.media_title) ?? str(a.app_name);
+
+    const parts: string[] = [];
+    const artist = str(a.media_artist) ?? str(a.media_album_artist);
+    if (artist) parts.push(artist);
+
+    const series = str(a.media_series_title);
+    if (series) {
+        const season = a.media_season;
+        const episode = a.media_episode;
+        parts.push(season && episode ? `${series} · S${season}E${episode}` : series);
+    }
+
+    const album = str(a.media_album_name);
+    if (album && album !== title) parts.push(album);
+
+    const channel = str(a.media_channel);
+    if (channel && channel !== title) parts.push(channel);
+
+    // Fall back to app_name as context when it isn't already the title.
+    const app = str(a.app_name);
+    if (parts.length === 0 && app && app !== title) parts.push(app);
+
+    return {
+        image: str(a.entity_picture),
+        title,
+        subtitle: parts.length ? parts.join(' · ') : null,
+    };
+}
+
+/**
+ * Playback progress as a fraction 0..1, or null when there is no duration.
+ * While playing, the position is interpolated from `media_position_updated_at`
+ * so the bar advances between state updates (same approach as the built-in card).
+ */
+export function mediaProgress(state: PlayerState | undefined, now: number = Date.now()): number | null {
+    const a = state?.attributes ?? {};
+    const duration = Number(a.media_duration);
+    if (!duration || duration <= 0) return null;
+
+    let position = Number(a.media_position ?? 0);
+    if (state?.state === 'playing' && typeof a.media_position_updated_at === 'string') {
+        const updated = Date.parse(a.media_position_updated_at);
+        if (!Number.isNaN(updated)) position += (now - updated) / 1000;
+    }
+    return Math.max(0, Math.min(1, position / duration));
+}
+
 /** `MediaPlayerEntityFeature.BROWSE_MEDIA` bit in `attributes.supported_features`. */
 export const MEDIA_FEATURE_BROWSE = 131072;
 
