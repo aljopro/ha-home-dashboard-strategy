@@ -156,9 +156,18 @@ Each item is committed on its own once done.
       subtitle (artist / series·SxEx / album / channel) and a live progress bar
       (interpolated from `media_position_updated_at`, ticked by a 1s timer while
       playing). Pure `nowPlaying` / `mediaProgress` helpers.
-- [ ] Extend the d-pad key map to more platforms as we hit them (webOS, Roku,
-      Fire TV, Sony Bravia, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in
-      `remoteControls.ts`.
+- [x] D-pad key maps for the user's remote-capable integrations:
+      `androidtv_remote` (DPAD_*), `apple_tv` (pyatv), `braviatv` (Sony IRCC
+      PascalCase), `webostv` (LG upper-case buttons). Playback-only platforms
+      (Music Assistant, Cast, Plex, DLNA DMR, Spotify) have no nav remote → no
+      d-pad, as intended.
+- [ ] Extend the d-pad key map to further platforms if devices appear (Roku,
+      Fire TV, Kodi…). Each is a `REMOTE_KEY_MAPS` entry in `remoteControls.ts`.
+      Bravia/webOS command strings are best-effort — correct if a key misfires.
+- [ ] **Music Assistant duplicate devices:** MA layers a second "+"-suffixed
+      `media_player` over most Cast/AirPlay/Apple TV devices, so the Device
+      picker shows e.g. "Living Room TV" twice. Decide whether to dedupe
+      (prefer the native entity, or the MA one) or label them distinctly.
 - [ ] Further media-control parity ideas (deferred): seek-by-tapping the
       progress bar, shuffle/repeat toggles, grouping/join, sound-mode select.
 

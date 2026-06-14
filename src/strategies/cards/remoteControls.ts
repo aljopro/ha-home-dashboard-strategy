@@ -218,6 +218,28 @@ export const REMOTE_KEY_MAPS: Record<string, RemoteKeyMap> = {
         back: 'menu',
         home: 'home',
     },
+    // Sony Bravia (braviatv / pybravia) — PascalCase IRCC command names.
+    braviatv: {
+        up: 'Up',
+        down: 'Down',
+        left: 'Left',
+        right: 'Right',
+        ok: 'Confirm',
+        back: 'Return',
+        home: 'Home',
+        menu: 'Options',
+    },
+    // LG webOS (webostv / aiowebostv) — upper-case button names.
+    webostv: {
+        up: 'UP',
+        down: 'DOWN',
+        left: 'LEFT',
+        right: 'RIGHT',
+        ok: 'ENTER',
+        back: 'BACK',
+        home: 'HOME',
+        menu: 'MENU',
+    },
 };
 
 /**

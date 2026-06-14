@@ -225,6 +225,20 @@ describe('getRemoteKeyMap', () => {
         expect(map?.menu).toBeUndefined();
     });
 
+    it('returns the Sony Bravia key map (PascalCase IRCC names)', () => {
+        const map = getRemoteKeyMap(hassWithRemote('braviatv'), 'remote.tv');
+        expect(map?.ok).toBe('Confirm');
+        expect(map?.back).toBe('Return');
+        expect(map?.menu).toBe('Options');
+    });
+
+    it('returns the LG webOS key map (upper-case button names)', () => {
+        const map = getRemoteKeyMap(hassWithRemote('webostv'), 'remote.tv');
+        expect(map?.ok).toBe('ENTER');
+        expect(map?.up).toBe('UP');
+        expect(map?.home).toBe('HOME');
+    });
+
     it('returns null for an unknown or missing platform', () => {
         expect(getRemoteKeyMap(hassWithRemote('some_other'), 'remote.tv')).toBeNull();
         expect(getRemoteKeyMap(hassWithRemote(undefined), 'remote.tv')).toBeNull();
