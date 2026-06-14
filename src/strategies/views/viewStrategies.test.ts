@@ -12,6 +12,7 @@ import './homeClimateView.js';
 import './homeSecurityView.js';
 import './homeMediaPlayersView.js';
 import './homeMaintenanceView.js';
+import './homeRemoteView.js';
 import './homeAreaView.js';
 import type { HomeAssistant } from '../../types/cards.js';
 
@@ -21,6 +22,7 @@ const TAGS = [
     'll-strategy-view-home-security',
     'll-strategy-view-home-media-players',
     'll-strategy-view-home-maintenance',
+    'll-strategy-view-home-remote',
     'll-strategy-view-home-area',
 ];
 
@@ -96,6 +98,14 @@ describe('view strategy registration', () => {
         const hass = { entities: {}, devices: {}, areas: {}, states: {} } as unknown as HomeAssistant;
         const view = await generatorFor('ll-strategy-view-home-area')({ type: 'custom:home-area', area: 'nope' }, hass);
         expect(view).toMatchObject({ type: 'sections', sections: [] });
+    });
+
+    it('home-remote generate returns a remote sections view with one ll-remote-card', async () => {
+        const hass = { entities: {}, devices: {}, areas: {}, states: {} } as unknown as HomeAssistant;
+        const view = await generatorFor('ll-strategy-view-home-remote')({ type: 'custom:home-remote' }, hass);
+        expect(view).toMatchObject({ path: 'remote', type: 'sections' });
+        const cards = view.sections[0].cards;
+        expect(cards).toEqual([{ type: 'custom:ll-remote-card' }]);
     });
 
     it('home-media-players generate returns a media-players sections view', async () => {

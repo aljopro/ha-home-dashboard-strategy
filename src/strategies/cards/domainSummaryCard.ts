@@ -69,12 +69,16 @@ export class DomainSummaryCard extends LitElement {
 
         const { domain, entity, label, icon, color } = this._config;
 
-        // Entity mode (Weather): subtitle comes from the single entity and there
-        // is no domain "activity" coloring. Domain mode: aggregate + accent color
-        // while active (e.g. a light is on); otherwise the default state color.
-        const subtitle = entity
-            ? weatherSummaryText(this.hass, entity)
-            : computeDomainSummary(domain, this.hass);
+        // A static `subtitle` (Remote entry card) wins over any computed text.
+        // Otherwise — entity mode (Weather): subtitle comes from the single
+        // entity and there is no domain "activity" coloring. Domain mode:
+        // aggregate + accent color while active (e.g. a light is on); otherwise
+        // the default state color.
+        const subtitle = this._config.subtitle
+            ? this._config.subtitle
+            : entity
+              ? weatherSummaryText(this.hass, entity)
+              : computeDomainSummary(domain, this.hass);
         const active = entity ? false : domainHasActivity(domain, this.hass);
         const iconStyle = active && color ? `color: ${color}` : nothing;
 

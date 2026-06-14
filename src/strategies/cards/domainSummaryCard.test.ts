@@ -204,3 +204,17 @@ describe('state-driven icon color', () => {
         expect(style).not.toContain('amber');
     });
 });
+
+describe('static subtitle override (Remote entry card)', () => {
+    it('renders the literal subtitle instead of a domain aggregate', async () => {
+        const card = makeCard({ domain: 'media_player', label: 'Remote', subtitle: 'Tap to pick a device' });
+        card.hass = {
+            states: { 'media_player.tv': { state: 'playing', attributes: {} } },
+        } as unknown as HomeAssistant;
+        document.body.appendChild(card);
+        await (card as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+        const subtitle = card.shadowRoot?.querySelector('.subtitle')?.textContent?.trim();
+        card.remove();
+        expect(subtitle).toBe('Tap to pick a device');
+    });
+});

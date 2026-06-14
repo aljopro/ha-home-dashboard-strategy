@@ -1,0 +1,415 @@
+/**
+ * `ll-remote-card` — our own interactive remote-control LitElement.
+ *
+ * Unlike the summary/subview cards (which only assemble config), this is a
+ * single stateful card: the user picks a room, then a media player in that room,
+ * and the button pad targets that player. The chosen player is remembered in
+ * `localStorage` and restored (and validated against `hass.states`) on load.
+ *
+ * Buttons map to universal `media_player.*` services so they work for any
+ * player. A directional d-pad is rendered only when a companion `remote.*`
+ * entity resolves for the player's device (media_player has no native d-pad);
+ * those buttons dispatch `remote.send_command`.
+ *
+ * Conventions (docs/UI_and_Lit_Standards.md): no experimental decorators —
+ * reactive members via static `properties` + `declare`, defaults set in the
+ * constructor; guarded registration; theme tokens only; `shouldUpdate` gates the
+ * hot `hass` path; all derivation lives in remoteControls.ts so render stays pure.
+ */
+
+import { LitElement, html, css, nothing } from 'lit';
+import type { PropertyValues, TemplateResult } from 'lit';
+import { repeat } from 'lit/directives/repeat.js';
+import type { HomeAssistant, RemoteCard as RemoteCardConfig } from '../../types/cards.js';
+import {
+    OTHER_AREA,
+    areaOfPlayer,
+    buildRoomOptions,
+    entityName,
+    getPlayersInRoom,
+    readLastPlayer,
+    resolveCompanionRemote,
+    writeLastPlayer,
+} from './remoteControls.js';
+
+/** Generic directional/navigation commands sent via `remote.send_command`. */
+const DPAD: ReadonlyArray<{ cmd: string; icon: string; label: string; cell: string }> = [
+    { cmd: 'UP', icon: 'mdi:chevron-up', label: 'Up', cell: 'up' },
+    { cmd: 'LEFT', icon: 'mdi:chevron-left', label: 'Left', cell: 'left' },
+    { cmd: 'ENTER', icon: 'mdi:circle-medium', label: 'OK', cell: 'ok' },
+    { cmd: 'RIGHT', icon: 'mdi:chevron-right', label: 'Right', cell: 'right' },
+    { cmd: 'DOWN', icon: 'mdi:chevron-down', label: 'Down', cell: 'down' },
+];
+
+export class RemoteCard extends LitElement {
+    static properties = {
+        hass: { attribute: false },
+        _config: { state: true },
+        _room: { state: true },
+        _player: { state: true },
+    };
+
+    declare hass: HomeAssistant;
+    private declare _config: RemoteCardConfig;
+    private declare _room: string;
+    private declare _player: string;
+
+    /** True once we've attempted the one-time localStorage restore. */
+    private _restored = false;
+
+    constructor() {
+        super();
+        this._room = '';
+        this._player = '';
+    }
+
+    /** Lovelace calls this with the card config. The remote card takes none. */
+    setConfig(config: RemoteCardConfig): void {
+        this._config = config ?? { type: 'custom:ll-remote-card' };
+    }
+
+    static getStubConfig(): RemoteCardConfig {
+        return { type: 'custom:ll-remote-card' };
+    }
+
+    /**
+     * One-time restore of the remembered player. Runs in `willUpdate` (not
+     * render) so it can mutate reactive state. The stored id is validated against
+     * `hass.states` — a stale id (player removed) falls back to the empty picker.
+     */
+    protected willUpdate(): void {
+        if (this._restored || !this.hass) return;
+        this._restored = true;
+        const stored = readLastPlayer();
+        if (stored && this.hass.states?.[stored]) {
+            this._player = stored;
+            this._room = areaOfPlayer(this.hass, stored) ?? OTHER_AREA;
+        }
+    }
+
+    /**
+     * Gate the hot `hass` path. Re-render on config/selection changes; on a hass
+     * tick only when the selected player or its companion remote changed
+     * reference (§4.3). Before restore, or with no player chosen, the picker may
+     * need to reflect newly-available players, so we allow the render.
+     */
+    protected shouldUpdate(changed: PropertyValues): boolean {
+        if (changed.has('_config') || changed.has('_room') || changed.has('_player')) return true;
+        if (changed.has('hass')) {
+            const old = changed.get('hass') as HomeAssistant | undefined;
+            if (!old || !this._restored || !this._player) return true;
+            const watched = [this._player, resolveCompanionRemote(this.hass, this._player)].filter((id): id is string =>
+                Boolean(id)
+            );
+            return watched.some((id) => old.states?.[id] !== this.hass.states?.[id]);
+        }
+        return true;
+    }
+
+    protected render() {
+        if (!this.hass) return nothing;
+
+        const rooms = buildRoomOptions(this.hass);
+        const players = getPlayersInRoom(this.hass, this._room);
+        const state = this._player ? this.hass.states?.[this._player] : undefined;
+
+        return html`
+            <ha-card>
+                <div class="pickers">
+                    <ha-select
+                        class="picker"
+                        label="Room"
+                        naturalMenuWidth
+                        fixedMenuPosition
+                        .value=${this._room}
+                        @selected=${this._onRoomSelected}
+                        @closed=${stopBubble}
+                    >
+                        ${repeat(
+                            rooms,
+                            (r) => r.id,
+                            (r) => html`<ha-list-item .value=${r.id}>${r.name}</ha-list-item>`
+                        )}
+                    </ha-select>
+                    <ha-select
+                        class="picker"
+                        label="Device"
+                        naturalMenuWidth
+                        fixedMenuPosition
+                        .value=${this._player}
+                        ?disabled=${!this._room}
+                        @selected=${this._onPlayerSelected}
+                        @closed=${stopBubble}
+                    >
+                        ${repeat(
+                            players,
+                            (p) => p.id,
+                            (p) => html`<ha-list-item .value=${p.id}>${p.name}</ha-list-item>`
+                        )}
+                    </ha-select>
+                </div>
+                ${state ? this._renderPad(state) : this._renderEmpty()}
+            </ha-card>
+        `;
+    }
+
+    private _renderEmpty() {
+        return html`<div class="empty">Pick a room and a device to start controlling it.</div>`;
+    }
+
+    private _renderPad(state: { state: string; attributes: Record<string, unknown> }) {
+        const isPlaying = state.state === 'playing';
+        const isOff = state.state === 'off' || state.state === 'standby' || state.state === 'unavailable';
+        const muted = Boolean(state.attributes.is_volume_muted);
+        const sources = (state.attributes.source_list as string[] | undefined) ?? [];
+        const currentSource = (state.attributes.source as string | undefined) ?? '';
+        const companion = resolveCompanionRemote(this.hass, this._player);
+
+        return html`
+            <div class="topline">
+                ${this._iconButton('mdi:power', 'Power', () => this._media('toggle'), {
+                    active: !isOff,
+                })}
+                <span class="name" title=${entityName(this.hass, this._player)}>
+                    ${entityName(this.hass, this._player)}
+                </span>
+            </div>
+
+            <div class="transport">
+                ${this._iconButton('mdi:skip-previous', 'Previous', () => this._media('media_previous_track'))}
+                ${this._iconButton(isPlaying ? 'mdi:pause' : 'mdi:play', isPlaying ? 'Pause' : 'Play', () =>
+                    this._media('media_play_pause')
+                )}
+                ${this._iconButton('mdi:skip-next', 'Next', () => this._media('media_next_track'))}
+                ${this._iconButton('mdi:stop', 'Stop', () => this._media('media_stop'))}
+            </div>
+
+            <div class="volume">
+                ${this._iconButton('mdi:volume-minus', 'Volume down', () => this._media('volume_down'))}
+                ${this._iconButton(
+                    muted ? 'mdi:volume-off' : 'mdi:volume-high',
+                    muted ? 'Unmute' : 'Mute',
+                    () => this._media('volume_mute', { is_volume_muted: !muted }),
+                    { active: muted }
+                )}
+                ${this._iconButton('mdi:volume-plus', 'Volume up', () => this._media('volume_up'))}
+            </div>
+
+            ${sources.length > 0
+                ? html`
+                      <ha-select
+                          class="source"
+                          label="Source"
+                          naturalMenuWidth
+                          fixedMenuPosition
+                          .value=${currentSource}
+                          @selected=${this._onSourceSelected}
+                          @closed=${stopBubble}
+                      >
+                          ${repeat(
+                              sources,
+                              (s) => s,
+                              (s) => html`<ha-list-item .value=${s}>${s}</ha-list-item>`
+                          )}
+                      </ha-select>
+                  `
+                : nothing}
+            ${companion ? this._renderDpad() : nothing}
+        `;
+    }
+
+    private _renderDpad() {
+        return html`
+            <div class="dpad">
+                ${repeat(
+                    DPAD,
+                    (b) => b.cmd,
+                    (b) =>
+                        html`<div class="cell ${b.cell}">
+                            ${this._iconButton(b.icon, b.label, () => this._command(b.cmd))}
+                        </div>`
+                )}
+            </div>
+            <div class="navrow">
+                ${this._iconButton('mdi:arrow-left', 'Back', () => this._command('BACK'))}
+                ${this._iconButton('mdi:home', 'Home', () => this._command('HOME'))}
+                ${this._iconButton('mdi:menu', 'Menu', () => this._command('MENU'))}
+            </div>
+        `;
+    }
+
+    /** A focusable, keyboard-operable icon button. */
+    private _iconButton(
+        icon: string,
+        label: string,
+        onClick: () => void,
+        opts: { active?: boolean } = {}
+    ): TemplateResult {
+        return html`
+            <button
+                class="btn ${opts.active ? 'active' : ''}"
+                type="button"
+                aria-label=${label}
+                title=${label}
+                @click=${onClick}
+            >
+                <ha-icon .icon=${icon}></ha-icon>
+            </button>
+        `;
+    }
+
+    // --- selection handlers ------------------------------------------------
+
+    private _onRoomSelected = (ev: Event): void => {
+        const value = (ev.target as { value?: string } | null)?.value ?? '';
+        if (value === this._room) return;
+        this._room = value;
+        this._player = '';
+    };
+
+    private _onPlayerSelected = (ev: Event): void => {
+        const value = (ev.target as { value?: string } | null)?.value ?? '';
+        if (!value || value === this._player) return;
+        this._player = value;
+        writeLastPlayer(value);
+    };
+
+    private _onSourceSelected = (ev: Event): void => {
+        const value = (ev.target as { value?: string } | null)?.value;
+        if (!value) return;
+        const current = this.hass.states?.[this._player]?.attributes?.source;
+        if (value === current) return;
+        this._media('select_source', { source: value });
+    };
+
+    // --- service calls -----------------------------------------------------
+
+    /** Call a `media_player.*` service against the selected player. */
+    private _media(service: string, data: Record<string, unknown> = {}): void {
+        if (!this._player) return;
+        this.hass.callService?.('media_player', service, { entity_id: this._player, ...data });
+    }
+
+    /** Send a generic key via the companion remote's `remote.send_command`. */
+    private _command(command: string): void {
+        const companion = resolveCompanionRemote(this.hass, this._player);
+        if (!companion) return;
+        this.hass.callService?.('remote', 'send_command', { entity_id: companion, command });
+    }
+
+    static styles = css`
+        ha-card {
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .pickers {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .picker {
+            flex: 1 1 160px;
+            min-width: 0;
+        }
+        .empty {
+            color: var(--secondary-text-color, #727272);
+            font-size: 0.9rem;
+            text-align: center;
+            padding: 16px 0;
+        }
+        .topline {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .name {
+            font-weight: 600;
+            color: var(--primary-text-color, #212121);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .transport,
+        .volume,
+        .navrow {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+        }
+        .source {
+            width: 100%;
+        }
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 44px;
+            height: 44px;
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            color: var(--primary-text-color, #212121);
+            background: var(--secondary-background-color, #e0e0e0);
+            outline: none;
+        }
+        .btn:hover {
+            background: var(--divider-color, #bdbdbd);
+        }
+        .btn:focus-visible {
+            box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
+        }
+        .btn.active {
+            color: var(--primary-color, #03a9f4);
+        }
+        .btn ha-icon {
+            --mdc-icon-size: 24px;
+        }
+        .dpad {
+            display: grid;
+            grid-template-columns: repeat(3, 44px);
+            grid-template-rows: repeat(3, 44px);
+            justify-content: center;
+            gap: 8px;
+        }
+        .cell {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .cell.up {
+            grid-column: 2;
+            grid-row: 1;
+        }
+        .cell.left {
+            grid-column: 1;
+            grid-row: 2;
+        }
+        .cell.ok {
+            grid-column: 2;
+            grid-row: 2;
+        }
+        .cell.right {
+            grid-column: 3;
+            grid-row: 2;
+        }
+        .cell.down {
+            grid-column: 2;
+            grid-row: 3;
+        }
+        .cell.ok .btn {
+            background: var(--primary-color, #03a9f4);
+            color: var(--text-primary-color, #fff);
+        }
+    `;
+}
+
+/** Keep mwc-select's bubbling `closed` event from escaping the card. */
+function stopBubble(ev: Event): void {
+    ev.stopPropagation();
+}
+
+if (!customElements.get('ll-remote-card')) {
+    customElements.define('ll-remote-card', RemoteCard as unknown as CustomElementConstructor);
+}

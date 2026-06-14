@@ -13,6 +13,7 @@
 
 import type {
     DashboardStrategyConfig,
+    DomainSummaryCard,
     HomeAssistant,
     LovelaceConfig,
     LoveLaceDashboardStrategy,
@@ -20,6 +21,7 @@ import type {
 
 import {
     filterEntitiesByDomainAndExclusions,
+    hasDomain,
     normalizeFilterArray,
     sortEntitiesAlphabetically,
 } from './builders/entities/entityFilters.js';
@@ -51,6 +53,7 @@ import './views/homeClimateView.js';
 import './views/homeSecurityView.js';
 import './views/homeMediaPlayersView.js';
 import './views/homeMaintenanceView.js';
+import './views/homeRemoteView.js';
 import './views/homeAreaView.js';
 
 const SUGGESTED_LIMIT = 8;
@@ -191,6 +194,15 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
         },
     };
 
+    const remoteView = {
+        title: 'Remote',
+        path: 'remote',
+        subview: true,
+        strategy: {
+            type: 'custom:home-remote',
+        },
+    };
+
     // Step 5: Build summary cards. Maintenance (gated on having any items) and
     // Weather (gated on a weather entity) are appended after the entity-domain
     // summaries, mirroring HA's Summaries order. Weather has no subview.
@@ -198,10 +210,25 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const maintenanceCard = hasMaintenanceItems(hass)
         ? buildSummaryCard('maintenance', 'Maintenance', 'mdi:wrench', `${pathPrefix}/maintenance`)
         : null;
+    // Remote entry: gated on having any media player. Uses a static subtitle
+    // (not a domain aggregate or color) so the entry stays decoupled from the
+    // remote card's localStorage selection — see FEATURES "Remote View".
+    const remoteCard: DomainSummaryCard | null = hasDomain(allEntityIds, 'media_player')
+        ? {
+              type: 'custom:ll-domain-summary-card',
+              domain: 'media_player',
+              label: 'Remote',
+              icon: 'mdi:remote',
+              subtitle: 'Tap to pick a device',
+              navigation_path: `${pathPrefix}/remote`,
+              grid_options: { columns: 12 },
+          }
+        : null;
     const weatherCard = buildWeatherCard(hass, config.weather);
     const summaryCards = [
         ...buildSummaryCards(allEntityIds, basePath),
         ...(maintenanceCard ? [maintenanceCard] : []),
+        ...(remoteCard ? [remoteCard] : []),
         ...(weatherCard ? [weatherCard] : []),
     ];
 
@@ -234,7 +261,16 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const homeView = buildHomeView(homeViewSections as Parameters<typeof buildHomeView>[0], config);
 
     return {
-        views: [homeView, ...areaViews, lightsView, climateView, securityView, mediaPlayersView, maintenanceView],
+        views: [
+            homeView,
+            ...areaViews,
+            lightsView,
+            climateView,
+            securityView,
+            mediaPlayersView,
+            maintenanceView,
+            remoteView,
+        ],
     };
 }
 

@@ -148,6 +148,13 @@ export interface DomainSummaryCard extends LovelaceCardConfig {
     icon?: string;
     /** Optional accent color for the icon (CSS color or theme var). */
     color?: string;
+    /**
+     * Static subtitle override. When set, it is rendered verbatim instead of the
+     * computed domain aggregate / entity summary — used by the Remote entry card,
+     * which has no meaningful domain aggregate of its own. Avoids coupling the
+     * summary card to the remote's localStorage selection (see FEATURES "Remote").
+     */
+    subtitle?: string;
     /** Dashboard path navigated to on tap, e.g. "/lovelace/lights". */
     navigation_path?: string;
     /**
@@ -218,6 +225,19 @@ export interface PictureEntityCard extends LovelaceCardConfig {
 }
 
 /**
+ * Remote-control card. Rendered by our own `ll-remote-card` LitElement (see
+ * src/strategies/cards/remoteCard.ts). A single interactive card — the user
+ * picks a room then a media player, and the button pad targets that player via
+ * universal `media_player.*` services (with a conditional d-pad backed by a
+ * companion `remote.*` entity). The selection is remembered in `localStorage`.
+ * Takes no config of its own.
+ */
+export interface RemoteCard extends LovelaceCardConfig {
+    type: 'custom:ll-remote-card';
+    grid_options?: GridOptions;
+}
+
+/**
  * Union type of all supported card types in this strategy.
  */
 export type StrategyCard =
@@ -226,6 +246,7 @@ export type StrategyCard =
     | EntitiesCard
     | MediaControlCard
     | DomainSummaryCard
+    | RemoteCard
     | TileCard
     | ThermostatCard
     | PictureEntityCard;
@@ -300,6 +321,17 @@ export interface HomeAssistant {
     localize?: (key: string, options?: Record<string, unknown>) => string;
     /** Send a WebSocket command and await the response. Used for usage_prediction etc. */
     callWS?: <T>(message: Record<string, unknown>) => Promise<T>;
+    /**
+     * Call a Home Assistant service. Mirrors the frontend's `hass.callService`
+     * signature; `serviceData` may carry `entity_id`. Used by interactive cards
+     * (e.g. ll-remote-card) to drive media_player / remote services.
+     */
+    callService?: (
+        domain: string,
+        service: string,
+        serviceData?: Record<string, unknown>,
+        target?: HassServiceTarget
+    ) => Promise<unknown>;
     /** HA core config, including the list of loaded integration components. */
     config?: {
         components?: string[];
