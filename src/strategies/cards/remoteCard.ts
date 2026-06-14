@@ -302,6 +302,15 @@ export class RemoteCard extends LitElement {
                           )}
                       </ha-select>
                   `
+                : keyMap?.input
+                ? html`<button
+                      class="textbtn"
+                      type="button"
+                      @click=${() => this._command(keyMap.input)}
+                      title="Open the TV's input selector"
+                  >
+                      <ha-icon .icon=${'mdi:video-input-hdmi'}></ha-icon><span>Inputs</span>
+                  </button>`
                 : nothing}
             ${keyMap ? this._renderDpad(keyMap) : nothing}
         `;
@@ -575,6 +584,30 @@ export class RemoteCard extends LitElement {
         }
         .source {
             width: 100%;
+        }
+        .textbtn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            align-self: center;
+            padding: 8px 16px;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            font: inherit;
+            color: var(--primary-text-color, #212121);
+            background: var(--secondary-background-color, #e0e0e0);
+            outline: none;
+        }
+        .textbtn:hover {
+            background: var(--divider-color, #bdbdbd);
+        }
+        .textbtn:focus-visible {
+            box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
+        }
+        .textbtn ha-icon {
+            --mdc-icon-size: 20px;
         }
         .btn {
             display: inline-flex;

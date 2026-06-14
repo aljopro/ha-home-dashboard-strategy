@@ -166,6 +166,12 @@ Each item is committed on its own once done.
       locally — Bravia/webOS/Roku/Fire-TV strings are best-effort; correct if a
       key misfires on real hardware. `REMOTE_KEY_MAPS` in `remoteControls.ts`.
 - [ ] Add Kodi / other remote integrations if they ever show up.
+- [x] **Android TV inputs:** the `androidtv_remote` media_player exposes no
+      `source_list` / SELECT_SOURCE (verified: features 153529), so inputs can't
+      be a Source dropdown. Added an `input` key (`TV_INPUT`) to the key map and
+      an "Inputs" button that opens the TV's native input overlay when a player
+      has no `source_list` but its companion remote maps `input`. webOS/Bravia
+      already list inputs via their own `source_list`.
 - [ ] **Music Assistant duplicate devices:** MA layers a second "+"-suffixed
       `media_player` over most Cast/AirPlay/Apple TV devices, so the Device
       picker shows e.g. "Living Room TV" twice. Decide whether to dedupe

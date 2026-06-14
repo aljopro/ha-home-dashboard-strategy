@@ -212,10 +212,11 @@ describe('getRemoteKeyMap', () => {
         } as unknown as HomeAssistant;
     }
 
-    it('returns the androidtv key map (DPAD_* codes)', () => {
+    it('returns the androidtv key map (DPAD_* codes + TV_INPUT)', () => {
         const map = getRemoteKeyMap(hassWithRemote('androidtv_remote'), 'remote.tv');
         expect(map?.up).toBe('DPAD_UP');
         expect(map?.ok).toBe('DPAD_CENTER');
+        expect(map?.input).toBe('TV_INPUT');
     });
 
     it('returns the apple_tv key map (lower-case codes)', () => {

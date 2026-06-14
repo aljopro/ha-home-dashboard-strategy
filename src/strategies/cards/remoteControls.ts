@@ -194,6 +194,12 @@ export interface RemoteKeyMap {
     back?: string;
     home?: string;
     menu?: string;
+    /**
+     * Opens the TV's native input/source overlay. Used for players that don't
+     * expose `source_list` (e.g. Android TV Remote, which has no SELECT_SOURCE)
+     * — the card shows an "Inputs" button that fires this key instead.
+     */
+    input?: string;
 }
 
 export const REMOTE_KEY_MAPS: Record<string, RemoteKeyMap> = {
@@ -207,6 +213,9 @@ export const REMOTE_KEY_MAPS: Record<string, RemoteKeyMap> = {
         back: 'BACK',
         home: 'HOME',
         menu: 'MENU',
+        // KEYCODE_TV_INPUT — opens the TV's input-selector overlay (the integration
+        // exposes no SELECT_SOURCE / source_list, so this is how inputs are reached).
+        input: 'TV_INPUT',
     },
     // Apple TV (pyatv) — lower-case command names; "menu" is the back button.
     apple_tv: {

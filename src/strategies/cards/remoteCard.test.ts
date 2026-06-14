@@ -290,6 +290,42 @@ describe('browse media button', () => {
     });
 });
 
+describe('inputs button (no source_list)', () => {
+    it('shows an Inputs button that fires the input key when the platform maps one', async () => {
+        // androidtv_remote (from baseHass remote.tv) maps input → TV_INPUT, and the
+        // player exposes no source_list, so the Inputs button stands in for it.
+        const hass = baseHass();
+        (hass.states as Record<string, unknown>)['media_player.tv'] = {
+            state: 'on',
+            attributes: { friendly_name: 'TV' }, // no source_list
+        };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+
+        const inputs = card.shadowRoot?.querySelector('.textbtn') as HTMLButtonElement | null;
+        expect(inputs?.textContent).toContain('Inputs');
+        inputs?.click();
+        expect(card.hass.callService as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('remote', 'send_command', {
+            entity_id: 'remote.tv',
+            command: 'TV_INPUT',
+        });
+    });
+
+    it('prefers the Source dropdown over the Inputs button when source_list exists', async () => {
+        const hass = baseHass();
+        (hass.states as Record<string, unknown>)['media_player.tv'] = {
+            state: 'on',
+            attributes: { friendly_name: 'TV', source_list: ['HDMI1'], source: 'HDMI1' },
+        };
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+        await mount(card);
+        expect(card.shadowRoot?.querySelector('.source')).not.toBeNull();
+        expect(card.shadowRoot?.querySelector('.textbtn')).toBeNull();
+    });
+});
+
 describe('d-pad gating', () => {
     it('renders the d-pad for a mapped platform and sends the platform keycode', async () => {
         const card = makeCard(baseHass());
