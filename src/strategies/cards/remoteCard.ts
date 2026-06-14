@@ -31,6 +31,7 @@ import {
     resolveCompanionRemote,
     writeLastPlayer,
 } from './remoteControls.js';
+import type { PickerOption } from './remoteControls.js';
 
 /** Generic directional/navigation commands sent via `remote.send_command`. */
 const DPAD: ReadonlyArray<{ cmd: string; icon: string; label: string; cell: string }> = [
@@ -57,6 +58,15 @@ export class RemoteCard extends LitElement {
     /** True once we've attempted the one-time localStorage restore. */
     private _restored = false;
 
+    /**
+     * Derived picker options, recomputed in `willUpdate` (not render). Cached so
+     * the change handlers can resolve a selection by index — `ha-select` versions
+     * differ in whether they expose the value via `ev.detail.value`, the select's
+     * `.value`, or only `ev.detail.index`, so we fall back through all three.
+     */
+    private _rooms: PickerOption[] = [];
+    private _players: PickerOption[] = [];
+
     constructor() {
         super();
         this._room = '';
@@ -73,17 +83,25 @@ export class RemoteCard extends LitElement {
     }
 
     /**
-     * One-time restore of the remembered player. Runs in `willUpdate` (not
-     * render) so it can mutate reactive state. The stored id is validated against
-     * `hass.states` — a stale id (player removed) falls back to the empty picker.
+     * Runs before render (so it can mutate reactive state and keep render pure):
+     *  1. one-time restore of the remembered player, validated against
+     *     `hass.states` — a stale id (player removed) falls back to the empty
+     *     picker;
+     *  2. recompute the cached room/player option lists when hass or the chosen
+     *     room changes.
      */
-    protected willUpdate(): void {
-        if (this._restored || !this.hass) return;
-        this._restored = true;
-        const stored = readLastPlayer();
-        if (stored && this.hass.states?.[stored]) {
-            this._player = stored;
-            this._room = areaOfPlayer(this.hass, stored) ?? OTHER_AREA;
+    protected willUpdate(changed: PropertyValues): void {
+        if (!this._restored && this.hass) {
+            this._restored = true;
+            const stored = readLastPlayer();
+            if (stored && this.hass.states?.[stored]) {
+                this._player = stored;
+                this._room = areaOfPlayer(this.hass, stored) ?? OTHER_AREA;
+            }
+        }
+        if (this.hass && (changed.has('hass') || changed.has('_room') || this._rooms.length === 0)) {
+            this._rooms = buildRoomOptions(this.hass);
+            this._players = getPlayersInRoom(this.hass, this._room);
         }
     }
 
@@ -109,8 +127,8 @@ export class RemoteCard extends LitElement {
     protected render() {
         if (!this.hass) return nothing;
 
-        const rooms = buildRoomOptions(this.hass);
-        const players = getPlayersInRoom(this.hass, this._room);
+        const rooms = this._rooms;
+        const players = this._players;
         const state = this._player ? this.hass.states?.[this._player] : undefined;
 
         return html`
@@ -260,22 +278,41 @@ export class RemoteCard extends LitElement {
 
     // --- selection handlers ------------------------------------------------
 
+    /**
+     * Resolve the chosen value from an `ha-select` `selected` event across the
+     * versions HA has shipped: newer builds put it on `ev.detail.value`, the
+     * mwc-era select exposes it as the element's `.value`, and as a last resort
+     * `ev.detail.index` maps into the option list we rendered. Returns '' when
+     * nothing resolves (e.g. the menu re-emitting on open).
+     */
+    private _selectValue(ev: Event, options: ReadonlyArray<{ id: string }>): string {
+        const detail = (ev as CustomEvent).detail as { value?: unknown; index?: number } | undefined;
+        if (typeof detail?.value === 'string' && detail.value) return detail.value;
+        const target = ev.target as { value?: unknown } | null;
+        if (typeof target?.value === 'string' && target.value) return target.value;
+        if (typeof detail?.index === 'number' && detail.index >= 0) return options[detail.index]?.id ?? '';
+        return '';
+    }
+
     private _onRoomSelected = (ev: Event): void => {
-        const value = (ev.target as { value?: string } | null)?.value ?? '';
-        if (value === this._room) return;
+        const value = this._selectValue(ev, this._rooms);
+        if (!value || value === this._room) return;
         this._room = value;
         this._player = '';
     };
 
     private _onPlayerSelected = (ev: Event): void => {
-        const value = (ev.target as { value?: string } | null)?.value ?? '';
+        const value = this._selectValue(ev, this._players);
         if (!value || value === this._player) return;
         this._player = value;
         writeLastPlayer(value);
     };
 
     private _onSourceSelected = (ev: Event): void => {
-        const value = (ev.target as { value?: string } | null)?.value;
+        const sources = ((this.hass.states?.[this._player]?.attributes?.source_list as string[]) ?? []).map((s) => ({
+            id: s,
+        }));
+        const value = this._selectValue(ev, sources);
         if (!value) return;
         const current = this.hass.states?.[this._player]?.attributes?.source;
         if (value === current) return;

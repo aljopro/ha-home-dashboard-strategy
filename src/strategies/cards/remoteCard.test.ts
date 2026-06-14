@@ -82,7 +82,7 @@ describe('localStorage restore', () => {
         localStorage.setItem(STORAGE_KEY, 'media_player.tv');
         const card = makeCard(baseHass());
         // willUpdate runs the restore as part of the first update cycle.
-        (card as unknown as { willUpdate: () => void }).willUpdate();
+        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
         expect((card as unknown as { _player: string })._player).toBe('media_player.tv');
         expect((card as unknown as { _room: string })._room).toBe('lr');
     });
@@ -90,7 +90,7 @@ describe('localStorage restore', () => {
     it('ignores a stale id no longer in hass.states', () => {
         localStorage.setItem(STORAGE_KEY, 'media_player.ghost');
         const card = makeCard(baseHass());
-        (card as unknown as { willUpdate: () => void }).willUpdate();
+        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
         expect((card as unknown as { _player: string })._player).toBe('');
         expect((card as unknown as { _room: string })._room).toBe('');
     });
@@ -105,6 +105,35 @@ describe('picker selection', () => {
         } as unknown as Event);
         expect((card as unknown as { _room: string })._room).toBe('kitchen');
         expect((card as unknown as { _player: string })._player).toBe('');
+    });
+
+    it('resolves the room from ev.detail.value (newer ha-select)', () => {
+        const card = makeCard(baseHass());
+        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
+            detail: { value: 'lr' },
+        } as unknown as Event);
+        expect((card as unknown as { _room: string })._room).toBe('lr');
+    });
+
+    it('resolves the room from ev.detail.index when no value is exposed (mwc ha-select)', () => {
+        const card = makeCard(baseHass());
+        // populate the cached option lists the index maps into
+        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
+        // index 0 is the first room option (Living Room / 'lr')
+        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
+            detail: { index: 0 },
+            target: {},
+        } as unknown as Event);
+        expect((card as unknown as { _room: string })._room).toBe('lr');
+    });
+
+    it('ignores an empty selection (menu re-emitting on open)', () => {
+        const card = makeCard(baseHass());
+        (card as unknown as { _room: string })._room = 'lr';
+        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
+            target: { value: '' },
+        } as unknown as Event);
+        expect((card as unknown as { _room: string })._room).toBe('lr');
     });
 
     it('selecting a player persists it to localStorage', () => {
