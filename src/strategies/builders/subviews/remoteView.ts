@@ -23,7 +23,7 @@ export function buildRemoteView(): SectionsView {
         sections: [
             {
                 type: 'grid',
-                column_span: 2,
+                column_span: 1,
                 cards: [card],
             },
         ],

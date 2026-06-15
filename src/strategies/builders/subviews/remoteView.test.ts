@@ -14,8 +14,13 @@ describe('buildRemoteView', () => {
             path: 'remote',
             subview: true,
             icon: 'mdi:remote',
+            max_columns: 2,
         });
         expect(view.sections).toHaveLength(1);
+        expect(view.sections?.[0]).toMatchObject({
+            type: 'grid',
+            column_span: 1,
+        });
         expect(view.sections?.[0].cards).toEqual([{ type: 'custom:ll-remote-card' }]);
     });
 });
