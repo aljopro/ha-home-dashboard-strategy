@@ -3,9 +3,9 @@
  *
  * Scope: setConfig validation, getStubConfig, the shouldUpdate change-detection
  * gate, the navigation event, and the state-driven icon coloring. ha-card /
- * ha-icon are core HA elements that do not upgrade under jsdom, but Lit still
- * renders them as plain nodes, so we can assert the icon's inline style. The
- * subtitle wording is covered by domainSummary.test.ts.
+ * ha-tile-* are core HA elements that do not upgrade under jsdom, but Lit still
+ * renders them as plain nodes, so we can assert ha-card's inline style for
+ * --tile-color. The subtitle wording is covered by domainSummary.test.ts.
  */
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
@@ -183,20 +183,20 @@ describe('state-driven icon color', () => {
         } as unknown as HomeAssistant;
         document.body.appendChild(card);
         await (card as unknown as { updateComplete: Promise<unknown> }).updateComplete;
-        const style = card.shadowRoot?.querySelector('ha-icon')?.getAttribute('style') ?? '';
+        const cardStyle = card.shadowRoot?.querySelector('ha-card')?.getAttribute('style') ?? '';
         card.remove();
-        return style;
+        return cardStyle;
     }
 
-    it('applies the accent color when the domain is active', async () => {
+    it('applies the accent color as --tile-color on ha-card when the domain is active', async () => {
         const style = await renderCard(
             { domain: 'light', icon: 'mdi:lightbulb-group', color: 'var(--amber-color, #ffc107)' },
             { 'light.a': { state: 'on' } }
         );
-        expect(style).toContain('var(--amber-color, #ffc107)');
+        expect(style).toContain('--tile-color: var(--amber-color, #ffc107)');
     });
 
-    it('omits the accent color when the domain is inactive', async () => {
+    it('omits --tile-color when the domain is inactive', async () => {
         const style = await renderCard(
             { domain: 'light', icon: 'mdi:lightbulb-group', color: 'var(--amber-color, #ffc107)' },
             { 'light.a': { state: 'off' } }
@@ -213,7 +213,7 @@ describe('static subtitle override (Remote entry card)', () => {
         } as unknown as HomeAssistant;
         document.body.appendChild(card);
         await (card as unknown as { updateComplete: Promise<unknown> }).updateComplete;
-        const subtitle = card.shadowRoot?.querySelector('.subtitle')?.textContent?.trim();
+        const subtitle = card.shadowRoot?.querySelector('.secondary')?.textContent?.trim();
         card.remove();
         expect(subtitle).toBe('Tap to pick a device');
     });

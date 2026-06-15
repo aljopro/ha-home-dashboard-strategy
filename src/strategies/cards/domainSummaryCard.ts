@@ -80,22 +80,25 @@ export class DomainSummaryCard extends LitElement {
               ? weatherSummaryText(this.hass, entity)
               : computeDomainSummary(domain, this.hass);
         const active = entity ? false : domainHasActivity(domain, this.hass);
-        const iconStyle = active && color ? `color: ${color}` : nothing;
+        const tileColor = active && color ? color : undefined;
+        const cardStyle = tileColor ? `--tile-color: ${tileColor}` : '';
 
         return html`
             <ha-card
-                role="button"
-                tabindex="0"
+                style=${cardStyle}
+                class=${active ? 'active' : ''}
                 @click=${this._handleTap}
-                @keydown=${this._handleKeydown}
             >
-                <div class="row">
+                <div class="content">
                     ${icon
-                        ? html`<ha-icon class="icon" .icon=${icon} style=${iconStyle}></ha-icon>`
+                        ? html`<div class="icon-circle">
+                                <div class="icon-bg"></div>
+                                <ha-icon .icon=${icon}></ha-icon>
+                            </div>`
                         : nothing}
-                    <div class="text">
-                        <span class="title">${label ?? domain}</span>
-                        <span class="subtitle">${subtitle}</span>
+                    <div class="info">
+                        <span class="primary">${label ?? domain}</span>
+                        <span class="secondary">${subtitle}</span>
                     </div>
                 </div>
             </ha-card>
@@ -154,47 +157,72 @@ export class DomainSummaryCard extends LitElement {
         );
     }
 
-    private _handleKeydown = (ev: KeyboardEvent): void => {
-        if (ev.key === 'Enter' || ev.key === ' ') {
-            ev.preventDefault();
-            this._handleTap();
-        }
-    };
-
     static styles = css`
+        :host {
+            --tile-color: var(--state-inactive-color);
+        }
         ha-card {
             cursor: pointer;
-            padding: 12px 16px;
-            outline: none;
+            height: 100%;
         }
-        ha-card:focus-visible {
-            box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
+        ha-card.active {
+            --tile-color: var(--state-icon-color);
         }
-        .row {
+        .content {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            padding: 0 10px;
+            min-height: var(--row-height, 56px);
+            gap: 10px;
+            box-sizing: border-box;
+        }
+        .icon-circle {
+            flex: 0 0 auto;
+            position: relative;
+            width: 36px;
+            height: 36px;
+            border-radius: var(--ha-border-radius-pill, 9999px);
             display: flex;
             align-items: center;
-            gap: 12px;
+            justify-content: center;
         }
-        .icon {
-            color: var(--state-icon-color, var(--primary-text-color, #212121));
+        .icon-bg {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            background-color: var(--tile-color);
+            opacity: 0.2;
+            transition: background-color 180ms ease-in-out;
+        }
+        ha-icon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--tile-color);
             --mdc-icon-size: 24px;
-            flex: 0 0 auto;
+            transition: color 180ms ease-in-out;
+            position: relative;
+            z-index: 1;
         }
-        .text {
+        .info {
             display: flex;
             flex-direction: column;
             min-width: 0;
         }
-        .title {
-            font-weight: 600;
+        .primary {
+            font-weight: 500;
             color: var(--primary-text-color, #212121);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .subtitle {
-            font-size: 0.875rem;
+        .secondary {
+            font-size: var(--ha-font-size-s, 0.75rem);
             color: var(--secondary-text-color, #727272);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
     `;
 }
