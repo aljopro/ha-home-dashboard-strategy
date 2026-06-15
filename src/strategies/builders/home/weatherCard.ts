@@ -66,7 +66,7 @@ export function buildWeatherCard(hass: HomeAssistant, weather?: WeatherConfig): 
         label: 'Weather',
         // Static glyph for now; a condition-reactive icon is a follow-up.
         icon: 'mdi:weather-partly-cloudy',
-        grid_options: { columns: 12 },
+        grid_options: { columns: 6, rows: 1 },
     };
     if (weather?.tap_action) {
         card.tap_action = weather.tap_action;

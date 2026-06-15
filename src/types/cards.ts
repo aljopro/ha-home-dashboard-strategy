@@ -163,7 +163,7 @@ export interface DomainSummaryCard extends LovelaceCardConfig {
      * entity's more-info.
      */
     tap_action?: ActionConfig;
-    grid_options?: { columns?: number };
+    grid_options?: GridOptions;
 }
 
 /**

@@ -18,7 +18,7 @@ describe('summaryCards', () => {
                 label: 'Lights',
                 icon: 'mdi:lightbulb-group',
                 navigation_path: '/lovelace/lights',
-                grid_options: { columns: 12 },
+                grid_options: { columns: 6, rows: 1 },
             });
         });
 

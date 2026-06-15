@@ -221,7 +221,7 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
               icon: 'mdi:remote',
               subtitle: 'Tap to pick a device',
               navigation_path: `${pathPrefix}/remote`,
-              grid_options: { columns: 12 },
+              grid_options: { columns: 6, rows: 1 },
           }
         : null;
     const weatherCard = buildWeatherCard(hass, config.weather);
