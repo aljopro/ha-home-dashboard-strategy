@@ -152,15 +152,40 @@ export function mediaProgress(state: PlayerState | undefined, now: number = Date
 
 /** `MediaPlayerEntityFeature.BROWSE_MEDIA` bit in `attributes.supported_features`. */
 export const MEDIA_FEATURE_BROWSE = 131072;
+/** `MediaPlayerEntityFeature.VOLUME_SET` bit in `attributes.supported_features`. */
+export const MEDIA_FEATURE_VOLUME_SET = 4;
+/** `MediaPlayerEntityFeature.VOLUME_MUTE` bit in `attributes.supported_features`. */
+export const MEDIA_FEATURE_VOLUME_MUTE = 8;
+/** `MediaPlayerEntityFeature.SELECT_SOURCE` bit in `attributes.supported_features`. */
+export const MEDIA_FEATURE_SELECT_SOURCE = 4096;
 
 /**
- * Whether a media player advertises media browsing (supports the BROWSE_MEDIA
- * feature). Used to gate the "Browse" button — HA's media browser lives in the
- * player's more-info dialog, so we only offer it when the player supports it.
+ * Whether a media player advertises a given HA feature bit.
+ * Home Assistant exposes these flags in `attributes.supported_features`.
  */
-export function supportsBrowseMedia(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+export function supportsFeature(state: { attributes?: Record<string, unknown> } | undefined, feature: number): boolean {
     const features = Number(state?.attributes?.supported_features ?? 0);
-    return (features & MEDIA_FEATURE_BROWSE) !== 0;
+    return (features & feature) !== 0;
+}
+
+/** Whether a media player advertises media browsing support. */
+export function supportsBrowseMedia(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+    return supportsFeature(state, MEDIA_FEATURE_BROWSE);
+}
+
+/** Whether the player supports volume-up / volume-down / volume-set actions. */
+export function supportsVolumeSet(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+    return supportsFeature(state, MEDIA_FEATURE_VOLUME_SET);
+}
+
+/** Whether the player supports the mute/unmute action. */
+export function supportsVolumeMute(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+    return supportsFeature(state, MEDIA_FEATURE_VOLUME_MUTE);
+}
+
+/** Whether the player supports source selection. */
+export function supportsSelectSource(state: { attributes?: Record<string, unknown> } | undefined): boolean {
+    return supportsFeature(state, MEDIA_FEATURE_SELECT_SOURCE);
 }
 
 /**
