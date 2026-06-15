@@ -97,13 +97,43 @@ describe('localStorage restore', () => {
 });
 
 describe('picker selection', () => {
+    it('filters the room picker to areas that actually contain media players', () => {
+        const card = makeCard(baseHass());
+
+        expect(
+            (card as unknown as { _areaFilter: (area: { area_id: string }) => boolean })._areaFilter({
+                area_id: 'lr',
+            } as { area_id: string })
+        ).toBe(true);
+        expect(
+            (card as unknown as { _areaFilter: (area: { area_id: string }) => boolean })._areaFilter({
+                area_id: 'kitchen',
+            } as { area_id: string })
+        ).toBe(false);
+    });
+
+    it('renders HA area and device pickers for room/player selection', async () => {
+        const card = await mount(makeCard(baseHass()));
+
+        expect(card.shadowRoot?.querySelector('ha-area-picker')).not.toBeNull();
+        expect(card.shadowRoot?.querySelector('ha-entity-picker')).not.toBeNull();
+    });
+
+    it('ignores a room that has no available media players', () => {
+        const card = makeCard(baseHass());
+
+        (card as unknown as { _selectRoom: (id: string) => void })._selectRoom('bedroom');
+
+        expect((card as unknown as { _room: string })._room).toBe('');
+    });
+
     it('selecting a room clears the previously selected player', () => {
         const card = makeCard(baseHass());
         (card as unknown as { _player: string })._player = 'media_player.tv';
         (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
-            target: { value: 'kitchen' },
+            target: { value: 'lr' },
         } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('kitchen');
+        expect((card as unknown as { _room: string })._room).toBe('lr');
         expect((card as unknown as { _player: string })._player).toBe('');
     });
 
@@ -176,6 +206,25 @@ describe('media_player service mapping', () => {
             entity_id: 'media_player.tv',
             is_volume_muted: true,
         });
+    });
+
+    it('skips volume_mute when the player does not advertise that capability', () => {
+        const hass = baseHass({
+            states: {
+                'media_player.tv': {
+                    state: 'playing',
+                    attributes: { friendly_name: 'TV', supported_features: 0 },
+                },
+            },
+        });
+        const card = makeCard(hass);
+        (card as unknown as { _player: string })._player = 'media_player.tv';
+
+        (card as unknown as { _media: (s: string, d?: object) => void })._media('volume_mute', {
+            is_volume_muted: false,
+        });
+
+        expect(hass.callService).not.toHaveBeenCalled();
     });
 
     it('source selection calls select_source with the chosen source', () => {
@@ -290,10 +339,8 @@ describe('browse media button', () => {
     });
 });
 
-describe('inputs button (no source_list)', () => {
-    it('shows an Inputs button that fires the input key when the platform maps one', async () => {
-        // androidtv_remote (from baseHass remote.tv) maps input → TV_INPUT, and the
-        // player exposes no source_list, so the Inputs button stands in for it.
+describe('input selection UI', () => {
+    it('does not render the Inputs fallback button when source_list is unavailable', async () => {
         const hass = baseHass();
         (hass.states as Record<string, unknown>)['media_player.tv'] = {
             state: 'on',
@@ -303,13 +350,7 @@ describe('inputs button (no source_list)', () => {
         (card as unknown as { _player: string })._player = 'media_player.tv';
         await mount(card);
 
-        const inputs = card.shadowRoot?.querySelector('.textbtn') as HTMLButtonElement | null;
-        expect(inputs?.textContent).toContain('Inputs');
-        inputs?.click();
-        expect(card.hass.callService as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('remote', 'send_command', {
-            entity_id: 'remote.tv',
-            command: 'TV_INPUT',
-        });
+        expect(card.shadowRoot?.querySelector('.textbtn')).toBeNull();
     });
 
     it('prefers the Source dropdown over the Inputs button when source_list exists', async () => {

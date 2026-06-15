@@ -28,11 +28,15 @@ import {
     entityName,
     getPlayersInRoom,
     getRemoteKeyMap,
+    getRemoteMediaPlayers,
     mediaProgress,
     nowPlaying,
     readLastPlayer,
     resolveCompanionRemote,
     supportsBrowseMedia,
+    supportsSelectSource,
+    supportsVolumeMute,
+    supportsVolumeSet,
     writeLastPlayer,
 } from './remoteControls.js';
 import type { PickerOption, RemoteKeyMap } from './remoteControls.js';
@@ -181,47 +185,30 @@ export class RemoteCard extends LitElement {
         return html`
             <ha-card>
                 <div class="pickers">
-                    <ha-select
-                        class="picker"
-                        label="Room"
-                        naturalMenuWidth
-                        fixedMenuPosition
-                        .value=${this._room}
-                        @selected=${this._onRoomSelected}
-                        @closed=${stopBubble}
-                    >
-                        ${repeat(
-                            rooms,
-                            (r) => r.id,
-                            (r) =>
-                                html`<ha-list-item
-                                    .value=${r.id}
-                                    @click=${() => this._pick(() => this._selectRoom(r.id))}
-                                    >${r.name}</ha-list-item
-                                >`
-                        )}
-                    </ha-select>
-                    <ha-select
-                        class="picker"
-                        label="Device"
-                        naturalMenuWidth
-                        fixedMenuPosition
-                        .value=${this._player}
-                        ?disabled=${!this._room}
-                        @selected=${this._onPlayerSelected}
-                        @closed=${stopBubble}
-                    >
-                        ${repeat(
-                            players,
-                            (p) => p.id,
-                            (p) =>
-                                html`<ha-list-item
-                                    .value=${p.id}
-                                    @click=${() => this._pick(() => this._selectPlayer(p.id))}
-                                    >${p.name}</ha-list-item
-                                >`
-                        )}
-                    </ha-select>
+                    <div class="picker-field">
+                        <span class="picker-label">Room</span>
+                        <ha-area-picker
+                            class="picker-control"
+                            .label=${''}
+                            .hass=${this.hass}
+                            .value=${this._room}
+                            .areaFilter=${this._areaFilter}
+                            @value-changed=${this._onRoomSelected}
+                        ></ha-area-picker>
+                    </div>
+                    <div class="picker-field">
+                        <span class="picker-label">Device</span>
+                        <ha-entity-picker
+                            class="picker-control"
+                            .label=${''}
+                            .hass=${this.hass}
+                            .value=${this._player}
+                            .includeEntities=${players.map((player) => player.id)}
+                            .includeDomains=${['media_player']}
+                            ?disabled=${!this._room}
+                            @value-changed=${this._onEntitySelected}
+                        ></ha-entity-picker>
+                    </div>
                 </div>
                 ${state ? this._renderPad(state) : this._renderEmpty()}
             </ha-card>
@@ -281,38 +268,23 @@ export class RemoteCard extends LitElement {
                 ${this._iconButton('mdi:volume-plus', 'Volume up', () => this._media('volume_up'))}
             </div>
 
+            ${keyMap ? this._renderDpad(keyMap) : nothing}
             ${sources.length > 0
                 ? html`
-                      <ha-select
+                      <ha-selector
                           class="source"
-                          label="Source"
-                          naturalMenuWidth
-                          fixedMenuPosition
+                          .hass=${this.hass}
+                          .selector=${{
+                              select: {
+                                  options: sources.map((s) => ({ value: s, label: s })),
+                                  mode: 'dropdown',
+                              },
+                          }}
                           .value=${currentSource}
-                          @selected=${this._onSourceSelected}
-                          @closed=${stopBubble}
-                      >
-                          ${repeat(
-                              sources,
-                              (s) => s,
-                              (s) =>
-                                  html`<ha-list-item .value=${s} @click=${() => this._pick(() => this._selectSource(s))}
-                                      >${s}</ha-list-item
-                                  >`
-                          )}
-                      </ha-select>
+                          @value-changed=${this._onSourceSelected}
+                      ></ha-selector>
                   `
-                : keyMap?.input
-                ? html`<button
-                      class="textbtn"
-                      type="button"
-                      @click=${() => this._command(keyMap.input)}
-                      title="Open the TV's input selector"
-                  >
-                      <ha-icon .icon=${'mdi:video-input-hdmi'}></ha-icon><span>Inputs</span>
-                  </button>`
                 : nothing}
-            ${keyMap ? this._renderDpad(keyMap) : nothing}
         `;
     }
 
@@ -409,6 +381,15 @@ export class RemoteCard extends LitElement {
         return typeof target?.value === 'string' ? target.value : '';
     }
 
+    private _pickValue(ev: Event): string {
+        const detail = (ev as CustomEvent).detail as { value?: unknown } | undefined;
+        if (detail && 'value' in detail) {
+            return typeof detail.value === 'string' ? detail.value : '';
+        }
+        const target = ev.target as { value?: unknown } | null;
+        return typeof target?.value === 'string' ? target.value : '';
+    }
+
     /**
      * Run a selection one tick later. Selecting from an `ha-select` menu mutates
      * our reactive state, which re-renders the select's light-DOM children; doing
@@ -420,14 +401,28 @@ export class RemoteCard extends LitElement {
         window.setTimeout(fn, 0);
     }
 
-    // Direct setters are the reliable selection path: each `ha-list-item` calls
-    // these from its own `@click` (via `_pick`) with the value in closure, so we
-    // never depend on how a given `ha-select` version surfaces the selection. The
-    // select-level `selected` handlers feed the same idempotent setters for the
-    // builds that do expose a value.
+    private _areaFilter = (area: { area_id?: string | null }): boolean => {
+        if (!area?.area_id) return false;
+
+        const roomId = area.area_id;
+        if (roomId === OTHER_AREA) return false;
+
+        return getRemoteMediaPlayers(this.hass).some((entity) => {
+            const entityArea = areaOfPlayer(this.hass, entity.entity_id);
+            return entityArea === roomId;
+        });
+    };
 
     private _selectRoom(id: string): void {
         if (!id || id === this._room) return;
+
+        const isValidRoom = this._areaFilter({ area_id: id } as { area_id?: string | null });
+        if (!isValidRoom) {
+            this._room = '';
+            this._player = '';
+            return;
+        }
+
         this._room = id;
         this._player = '';
     }
@@ -446,15 +441,19 @@ export class RemoteCard extends LitElement {
     }
 
     private _onRoomSelected = (ev: Event): void => {
-        this._selectRoom(this._selectValue(ev));
+        this._selectRoom(this._pickValue(ev));
     };
 
     private _onPlayerSelected = (ev: Event): void => {
-        this._selectPlayer(this._selectValue(ev));
+        this._selectPlayer(this._pickValue(ev));
+    };
+
+    private _onEntitySelected = (ev: Event): void => {
+        this._selectPlayer(this._pickValue(ev));
     };
 
     private _onSourceSelected = (ev: Event): void => {
-        this._selectSource(this._selectValue(ev));
+        this._selectSource(this._pickValue(ev));
     };
 
     // --- service calls -----------------------------------------------------
@@ -462,6 +461,15 @@ export class RemoteCard extends LitElement {
     /** Call a `media_player.*` service against the selected player. */
     private _media(service: string, data: Record<string, unknown> = {}): void {
         if (!this._player) return;
+
+        const state = this.hass.states?.[this._player];
+        const hasFeatureBits = Object.prototype.hasOwnProperty.call(state?.attributes ?? {}, 'supported_features');
+
+        if (service === 'volume_mute' && hasFeatureBits && !supportsVolumeMute(state)) return;
+        if ((service === 'volume_up' || service === 'volume_down') && hasFeatureBits && !supportsVolumeSet(state))
+            return;
+        if (service === 'select_source' && hasFeatureBits && !supportsSelectSource(state)) return;
+
         this.hass.callService?.('media_player', service, { entity_id: this._player, ...data });
     }
 
@@ -485,25 +493,39 @@ export class RemoteCard extends LitElement {
     static styles = css`
         :host {
             display: block;
+            width: 100%;
         }
         ha-card {
-            /* A remote is a tall, narrow control — constrain and center it in the
-               wide subview rather than stretching across the full width. */
-            max-width: 420px;
+            /* On larger viewports, give the remote a wider centered footprint.
+               On mobile, it should span the section width completely. */
+            width: 100%;
+            min-width: 320px;
             margin: 0 auto;
             padding: 16px;
             display: flex;
             flex-direction: column;
             gap: 16px;
         }
+
         .pickers {
             display: flex;
             gap: 12px;
             flex-wrap: wrap;
         }
-        .picker {
-            flex: 1 1 160px;
+        .picker-field {
+            flex: 1 1 320px;
             min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .picker-label {
+            font-size: 0.875rem;
+            font-weight: 500;
+            color: var(--primary-text-color, #212121);
+        }
+        .picker-control {
+            width: 100%;
         }
         .empty {
             color: var(--secondary-text-color, #727272);
@@ -584,30 +606,6 @@ export class RemoteCard extends LitElement {
         }
         .source {
             width: 100%;
-        }
-        .textbtn {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            align-self: center;
-            padding: 8px 16px;
-            border: none;
-            border-radius: 20px;
-            cursor: pointer;
-            font: inherit;
-            color: var(--primary-text-color, #212121);
-            background: var(--secondary-background-color, #e0e0e0);
-            outline: none;
-        }
-        .textbtn:hover {
-            background: var(--divider-color, #bdbdbd);
-        }
-        .textbtn:focus-visible {
-            box-shadow: 0 0 0 2px var(--primary-color, #03a9f4);
-        }
-        .textbtn ha-icon {
-            --mdc-icon-size: 20px;
         }
         .btn {
             display: inline-flex;
