@@ -20,8 +20,8 @@
  * the Lovelace renderer uses), so any card type HA supports works here.
  */
 
-import { LitElement, html, nothing } from 'lit';
-import type { PropertyValues, TemplateResult } from 'lit';
+import { LitElement, html, nothing, css } from 'lit';
+import type { TemplateResult } from 'lit';
 import type { HomeAssistant, RemoteViewConfig, LovelaceCardConfig } from '../../types/cards.js';
 import { STORAGE_KEY } from './remoteControls.js';
 
@@ -46,6 +46,11 @@ export class RemoteView extends LitElement {
         }
     };
 
+    private _onPlayerChanged = (ev: Event): void => {
+        const detail = (ev as CustomEvent<{ entityId: string }>).detail;
+        if (detail?.entityId) this._player = detail.entityId;
+    };
+
     constructor() {
         super();
         this._player = '';
@@ -53,7 +58,7 @@ export class RemoteView extends LitElement {
     }
 
     setConfig(config: RemoteViewConfig): void {
-        this._config = config ?? {};
+        this._config = { ...(config ?? {}) };
     }
 
     connectedCallback(): void {
@@ -64,19 +69,13 @@ export class RemoteView extends LitElement {
             /* storage unavailable */
         }
         window.addEventListener('storage', this._onStorage);
+        this.addEventListener('ll-remote-player-changed', this._onPlayerChanged);
     }
 
     disconnectedCallback(): void {
         super.disconnectedCallback();
         window.removeEventListener('storage', this._onStorage);
-    }
-
-    protected shouldUpdate(changed: PropertyValues): boolean {
-        // Re-render on config/player changes; skip pure hass ticks — the child
-        // cards receive hass directly and manage their own update cycles.
-        if (changed.has('_config') || changed.has('_player')) return true;
-        if (changed.has('hass')) return false;
-        return true;
+        this.removeEventListener('ll-remote-player-changed', this._onPlayerChanged);
     }
 
     protected render(): TemplateResult | typeof nothing {
@@ -103,6 +102,24 @@ export class RemoteView extends LitElement {
     private _renderHuiCard(config: LovelaceCardConfig): TemplateResult {
         return html`<hui-card .config=${config} .hass=${this.hass}></hui-card>`;
     }
+
+    static styles = css`
+        :host {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            width: 100%;
+        }
+        hui-card {
+            display: block;
+            margin: 0;
+        }
+        /* hui-card renders a div.card with extra padding intended for grid layouts.
+           Override it so extra cards sit flush like the picker and remote cards. */
+        hui-card::part(card) {
+            margin: 0;
+        }
+    `;
 }
 
 if (!customElements.get('ll-remote-view')) {

@@ -200,6 +200,7 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
         subview: true,
         strategy: {
             type: 'custom:home-remote',
+            ...(config.remote ? { remote: config.remote } : {}),
         },
     };
 
