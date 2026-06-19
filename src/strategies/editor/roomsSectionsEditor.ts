@@ -13,12 +13,13 @@
 
 import { LitElement, html, nothing } from 'lit';
 import type { TemplateResult } from 'lit';
-import type { DashboardStrategyConfig, HomeAssistant } from '../../types/cards.js';
+import type { DashboardStrategyConfig, HomeAssistant, ExtraCardsByPlayer } from '../../types/cards.js';
 import { normalizeBadges } from './badgeListEditor.js';
 import type { BadgeConfig } from './badgeListEditor.js';
 
-// Side-effect import: registers ll-strategy-badge-list-editor.
+// Side-effect imports: register sub-editors.
 import './badgeListEditor.js';
+import './remoteCardsEditor.js';
 
 /**
  * `<ha-form>` schema. `ha-form` and its selectors are core HA elements that only
@@ -113,6 +114,11 @@ export class RoomsSectionsEditor extends LitElement {
                 .computeLabel=${this._computeLabel}
                 @value-changed=${this._valueChanged}
             ></ha-form>
+            <ll-strategy-remote-cards-editor
+                .hass=${this.hass}
+                .extraCards=${(this._config.remote?.extra_cards_for_media_player ?? {}) as ExtraCardsByPlayer}
+                @remote-cards-changed=${this._remoteCardsChanged}
+            ></ll-strategy-remote-cards-editor>
         `;
     }
 
@@ -121,6 +127,25 @@ export class RoomsSectionsEditor extends LitElement {
         const config: DashboardStrategyConfig = {
             ...(this._config ?? ({ type: '' } as DashboardStrategyConfig)),
             badges: ev.detail.badges as BadgeConfig[],
+        };
+        this._config = config;
+        this.dispatchEvent(
+            new CustomEvent('config-changed', {
+                bubbles: true,
+                composed: true,
+                detail: { config },
+            })
+        );
+    };
+
+    private _remoteCardsChanged = (ev: CustomEvent): void => {
+        ev.stopPropagation();
+        const config: DashboardStrategyConfig = {
+            ...(this._config ?? ({ type: '' } as DashboardStrategyConfig)),
+            remote: {
+                ...(this._config?.remote ?? {}),
+                extra_cards_for_media_player: ev.detail.extraCards as ExtraCardsByPlayer,
+            },
         };
         this._config = config;
         this.dispatchEvent(
