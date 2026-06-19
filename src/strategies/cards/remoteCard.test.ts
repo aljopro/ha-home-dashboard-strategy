@@ -1,16 +1,13 @@
 /**
  * Unit tests for the RemoteCard element.
  *
- * Scope: localStorage restore + stale-id validation, room→player picker reset,
- * the media_player service mapping for each button, source selection, the
- * companion-remote d-pad gating + send_command, and the shouldUpdate gate.
- * ha-select / ha-icon do not upgrade under jsdom, but Lit still renders them as
- * plain nodes, so structural assertions (presence/absence of the d-pad) hold.
+ * Scope: entity-driven rendering, media_player service mapping, source
+ * selection, companion-remote d-pad gating, shouldUpdate gate, now-playing
+ * header, browse media button, and the progress timer.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { RemoteCard } from './remoteCard.js';
-import { STORAGE_KEY } from './remoteControls.js';
 import type { HomeAssistant } from '../../types/cards.js';
 
 beforeAll(() => {
@@ -38,10 +35,11 @@ function baseHass(overrides: Partial<HomeAssistant> = {}): HomeAssistant {
     } as unknown as HomeAssistant;
 }
 
-function makeCard(hass: HomeAssistant): RemoteCard {
+function makeCard(hass: HomeAssistant, entity = ''): RemoteCard {
     const card = new RemoteCard();
     card.setConfig({ type: 'custom:ll-remote-card' });
     card.hass = hass;
+    card.entity = entity;
     return card;
 }
 
@@ -51,21 +49,7 @@ async function mount(card: RemoteCard): Promise<RemoteCard> {
     return card;
 }
 
-// jsdom here exposes no real localStorage — install an in-memory stub so restore
-// + persistence are observable. (Production code already tolerates its absence.)
-let storageStore: Map<string, string>;
 beforeEach(() => {
-    storageStore = new Map();
-    Object.defineProperty(globalThis, 'localStorage', {
-        value: {
-            getItem: (k: string) => (storageStore.has(k) ? storageStore.get(k)! : null),
-            setItem: (k: string, v: string) => void storageStore.set(k, String(v)),
-            removeItem: (k: string) => void storageStore.delete(k),
-            clear: () => storageStore.clear(),
-        },
-        configurable: true,
-        writable: true,
-    });
     vi.restoreAllMocks();
     document.body.innerHTML = '';
 });
@@ -75,119 +59,37 @@ describe('setConfig / getStubConfig', () => {
         expect(() => new RemoteCard().setConfig({ type: 'custom:ll-remote-card' })).not.toThrow();
         expect(RemoteCard.getStubConfig()).toEqual({ type: 'custom:ll-remote-card' });
     });
-});
 
-describe('localStorage restore', () => {
-    it('restores a remembered player and its room', () => {
-        localStorage.setItem(STORAGE_KEY, 'media_player.tv');
-        const card = makeCard(baseHass());
-        // willUpdate runs the restore as part of the first update cycle.
-        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
-        expect((card as unknown as { _player: string })._player).toBe('media_player.tv');
-        expect((card as unknown as { _room: string })._room).toBe('lr');
-    });
-
-    it('ignores a stale id no longer in hass.states', () => {
-        localStorage.setItem(STORAGE_KEY, 'media_player.ghost');
-        const card = makeCard(baseHass());
-        (card as unknown as { willUpdate: (c: Map<string, unknown>) => void }).willUpdate(new Map());
-        expect((card as unknown as { _player: string })._player).toBe('');
-        expect((card as unknown as { _room: string })._room).toBe('');
+    it('reads entity from config when not set on the property', () => {
+        const card = new RemoteCard();
+        card.setConfig({ type: 'custom:ll-remote-card', entity: 'media_player.tv' });
+        expect(card.entity).toBe('media_player.tv');
     });
 });
 
-describe('picker selection', () => {
-    it('filters the room picker to areas that actually contain media players', () => {
-        const card = makeCard(baseHass());
-
-        expect(
-            (card as unknown as { _areaFilter: (area: { area_id: string }) => boolean })._areaFilter({
-                area_id: 'lr',
-            } as { area_id: string })
-        ).toBe(true);
-        expect(
-            (card as unknown as { _areaFilter: (area: { area_id: string }) => boolean })._areaFilter({
-                area_id: 'kitchen',
-            } as { area_id: string })
-        ).toBe(false);
-    });
-
-    it('renders HA area and device pickers for room/player selection', async () => {
+describe('entity-driven rendering', () => {
+    it('renders empty prompt when no entity is set', async () => {
         const card = await mount(makeCard(baseHass()));
-
-        expect(card.shadowRoot?.querySelector('ha-area-picker')).not.toBeNull();
-        expect(card.shadowRoot?.querySelector('ha-entity-picker')).not.toBeNull();
+        expect(card.shadowRoot?.querySelector('.empty')).not.toBeNull();
     });
 
-    it('ignores a room that has no available media players', () => {
-        const card = makeCard(baseHass());
-
-        (card as unknown as { _selectRoom: (id: string) => void })._selectRoom('bedroom');
-
-        expect((card as unknown as { _room: string })._room).toBe('');
+    it('renders the control pad when an entity is set', async () => {
+        const card = await mount(makeCard(baseHass(), 'media_player.tv'));
+        expect(card.shadowRoot?.querySelector('.topline')).not.toBeNull();
+        expect(card.shadowRoot?.querySelector('.transport')).not.toBeNull();
     });
 
-    it('selecting a room clears the previously selected player', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
-            target: { value: 'lr' },
-        } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('lr');
-        expect((card as unknown as { _player: string })._player).toBe('');
-    });
-
-    it('resolves the room from ev.detail.value (newer ha-select)', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
-            detail: { value: 'lr' },
-        } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('lr');
-    });
-
-    it('selects the room via the per-item setter (the mwc click path)', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        (card as unknown as { _selectRoom: (id: string) => void })._selectRoom('lr');
-        expect((card as unknown as { _room: string })._room).toBe('lr');
-        expect((card as unknown as { _player: string })._player).toBe('');
-    });
-
-    it('does not act on a selected event that exposes no value (mwc — click path handles it)', () => {
-        const card = makeCard(baseHass());
-        // mwc fires `selected` with only an index; we deliberately ignore it here
-        // so the synchronous mutation does not block the menu from closing.
-        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
-            detail: { index: 0 },
-            target: {},
-        } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('');
-    });
-
-    it('ignores an empty selection (menu re-emitting on open)', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _room: string })._room = 'lr';
-        (card as unknown as { _onRoomSelected: (e: Event) => void })._onRoomSelected({
-            target: { value: '' },
-        } as unknown as Event);
-        expect((card as unknown as { _room: string })._room).toBe('lr');
-    });
-
-    it('selecting a player persists it to localStorage', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _onPlayerSelected: (e: Event) => void })._onPlayerSelected({
-            target: { value: 'media_player.tv' },
-        } as unknown as Event);
-        expect((card as unknown as { _player: string })._player).toBe('media_player.tv');
-        expect(localStorage.getItem(STORAGE_KEY)).toBe('media_player.tv');
+    it('does not render pickers', async () => {
+        const card = await mount(makeCard(baseHass(), 'media_player.tv'));
+        expect(card.shadowRoot?.querySelector('ha-area-picker')).toBeNull();
+        expect(card.shadowRoot?.querySelector('ha-entity-picker')).toBeNull();
     });
 });
 
 describe('media_player service mapping', () => {
     function cardWithPlayer() {
         const hass = baseHass();
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
+        const card = makeCard(hass, 'media_player.tv');
         return { card, hass };
     }
 
@@ -217,13 +119,10 @@ describe('media_player service mapping', () => {
                 },
             },
         });
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-
+        const card = makeCard(hass, 'media_player.tv');
         (card as unknown as { _media: (s: string, d?: object) => void })._media('volume_mute', {
             is_volume_muted: false,
         });
-
         expect(hass.callService).not.toHaveBeenCalled();
     });
 
@@ -238,7 +137,7 @@ describe('media_player service mapping', () => {
         });
     });
 
-    it('does nothing with no player selected', () => {
+    it('does nothing with no entity set', () => {
         const hass = baseHass();
         const card = makeCard(hass);
         (card as unknown as { _media: (s: string) => void })._media('toggle');
@@ -253,9 +152,7 @@ describe('mute button', () => {
             state: 'playing',
             attributes: { friendly_name: 'TV', ...attrs },
         };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
+        const card = await mount(makeCard(hass, 'media_player.tv'));
         const buttons = Array.from(card.shadowRoot?.querySelectorAll('.volume .btn') ?? []);
         const mute = buttons.find((b) => /mute/i.test(b.getAttribute('aria-label') ?? ''));
         return mute?.getAttribute('aria-label') ?? '';
@@ -278,10 +175,7 @@ describe('now playing header', () => {
     async function renderWith(attrs: Record<string, unknown>): Promise<RemoteCard> {
         const hass = baseHass();
         (hass.states as Record<string, unknown>)['media_player.tv'] = { state: 'playing', attributes: attrs };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
-        return card;
+        return mount(makeCard(hass, 'media_player.tv'));
     }
 
     it('renders cover art, title, subtitle and a progress bar', async () => {
@@ -297,7 +191,6 @@ describe('now playing header', () => {
         expect(card.shadowRoot?.querySelector('.np-title')?.textContent).toContain('Song');
         expect(card.shadowRoot?.querySelector('.np-sub')?.textContent).toContain('Artist');
         const bar = card.shadowRoot?.querySelector('.progress .bar') as HTMLElement | null;
-        // the browser normalises "25.00%" → "25%"
         expect(bar?.style.width).toBe('25%');
     });
 
@@ -315,10 +208,7 @@ describe('browse media button', () => {
             state: 'playing',
             attributes: { friendly_name: 'TV', supported_features: supported },
         };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
-        return card;
+        return mount(makeCard(hass, 'media_player.tv'));
     }
 
     it('renders a Browse button and fires hass-more-info when browsing is supported', async () => {
@@ -340,41 +230,27 @@ describe('browse media button', () => {
 });
 
 describe('input selection UI', () => {
-    it('does not render the Inputs fallback button when source_list is unavailable', async () => {
+    it('does not render source dropdown when source_list is unavailable', async () => {
         const hass = baseHass();
         (hass.states as Record<string, unknown>)['media_player.tv'] = {
             state: 'on',
-            attributes: { friendly_name: 'TV' }, // no source_list
+            attributes: { friendly_name: 'TV' },
         };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
-
-        expect(card.shadowRoot?.querySelector('.textbtn')).toBeNull();
+        const card = await mount(makeCard(hass, 'media_player.tv'));
+        expect(card.shadowRoot?.querySelector('.source')).toBeNull();
     });
 
-    it('prefers the Source dropdown over the Inputs button when source_list exists', async () => {
-        const hass = baseHass();
-        (hass.states as Record<string, unknown>)['media_player.tv'] = {
-            state: 'on',
-            attributes: { friendly_name: 'TV', source_list: ['HDMI1'], source: 'HDMI1' },
-        };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
+    it('renders the source dropdown when source_list exists', async () => {
+        const card = await mount(makeCard(baseHass(), 'media_player.tv'));
         expect(card.shadowRoot?.querySelector('.source')).not.toBeNull();
-        expect(card.shadowRoot?.querySelector('.textbtn')).toBeNull();
     });
 });
 
 describe('d-pad gating', () => {
     it('renders the d-pad for a mapped platform and sends the platform keycode', async () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
+        const card = await mount(makeCard(baseHass(), 'media_player.tv'));
         expect(card.shadowRoot?.querySelector('.dpad')).not.toBeNull();
 
-        // androidtv_remote maps "up" → "DPAD_UP", not the generic "UP".
         const up = card.shadowRoot?.querySelector('.cell.up .btn') as HTMLButtonElement | null;
         up?.click();
         expect(card.hass.callService as ReturnType<typeof vi.fn>).toHaveBeenCalledWith('remote', 'send_command', {
@@ -390,22 +266,17 @@ describe('d-pad gating', () => {
             device_id: 'dtv',
             platform: 'some_unknown_remote',
         };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.tv';
-        await mount(card);
+        const card = await mount(makeCard(hass, 'media_player.tv'));
         expect(card.shadowRoot?.querySelector('.dpad')).toBeNull();
     });
 
     it('hides the d-pad and sends nothing when there is no companion remote', async () => {
         const hass = baseHass();
-        // media_player.cast has no device → no companion remote
         (hass.states as Record<string, unknown>)['media_player.cast'] = {
             state: 'idle',
             attributes: {},
         };
-        const card = makeCard(hass);
-        (card as unknown as { _player: string })._player = 'media_player.cast';
-        await mount(card);
+        const card = await mount(makeCard(hass, 'media_player.cast'));
         expect(card.shadowRoot?.querySelector('.dpad')).toBeNull();
 
         (card as unknown as { _command: (c: string | undefined) => void })._command('DPAD_UP');
@@ -418,16 +289,13 @@ describe('shouldUpdate', () => {
         return (card as unknown as { shouldUpdate: (c: unknown) => boolean }).shouldUpdate(changed);
     }
 
-    it('re-renders on selection changes', () => {
+    it('re-renders on entity change', () => {
         const card = makeCard(baseHass());
-        expect(shouldUpdate(card, new Map([['_player', '']]))).toBe(true);
-        expect(shouldUpdate(card, new Map([['_room', '']]))).toBe(true);
+        expect(shouldUpdate(card, new Map([['entity', '']]))).toBe(true);
     });
 
     it('skips a hass tick that does not touch the selected player or its remote', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _restored: boolean })._restored = true;
-        (card as unknown as { _player: string })._player = 'media_player.tv';
+        const card = makeCard(baseHass(), 'media_player.tv');
         const tvState = card.hass.states!['media_player.tv'];
         const remoteState = { state: 'on', attributes: {} };
         const old = {
@@ -450,9 +318,7 @@ describe('shouldUpdate', () => {
     });
 
     it('re-renders when the selected player state reference changes', () => {
-        const card = makeCard(baseHass());
-        (card as unknown as { _restored: boolean })._restored = true;
-        (card as unknown as { _player: string })._player = 'media_player.tv';
+        const card = makeCard(baseHass(), 'media_player.tv');
         const old = {
             ...card.hass,
             states: { 'media_player.tv': { state: 'paused', attributes: {} } },

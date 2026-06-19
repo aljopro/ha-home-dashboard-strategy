@@ -100,12 +100,12 @@ describe('view strategy registration', () => {
         expect(view).toMatchObject({ type: 'sections', sections: [] });
     });
 
-    it('home-remote generate returns a remote sections view with one ll-remote-card', async () => {
+    it('home-remote generate returns a remote sections view with one ll-remote-view card', async () => {
         const hass = { entities: {}, devices: {}, areas: {}, states: {} } as unknown as HomeAssistant;
         const view = await generatorFor('ll-strategy-view-home-remote')({ type: 'custom:home-remote' }, hass);
         expect(view).toMatchObject({ path: 'remote', type: 'sections' });
         const cards = view.sections[0].cards;
-        expect(cards).toEqual([{ type: 'custom:ll-remote-card' }]);
+        expect(cards[0]).toMatchObject({ type: 'custom:ll-remote-view' });
     });
 
     it('home-media-players generate returns a media-players sections view', async () => {

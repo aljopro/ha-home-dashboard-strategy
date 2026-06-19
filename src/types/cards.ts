@@ -225,16 +225,55 @@ export interface PictureEntityCard extends LovelaceCardConfig {
 }
 
 /**
+ * Extra Lovelace cards to inject into the remote view when a specific media
+ * player is active. Keyed by `entity_id`; the value is an array of arbitrary
+ * card configs (anything HA can render).
+ *
+ * Example (in strategy config, passed through to ll-remote-view):
+ *   extra_cards_for_media_player:
+ *     media_player.living_room_sony_xr_65x90k:
+ *       cards:
+ *         - type: tile
+ *           entity: select.ai_sync_box_strip_hdmi_source
+ *           features:
+ *             - type: select-options
+ */
+export interface ExtraCardsForPlayer {
+    cards: LovelaceCardConfig[];
+}
+
+export type ExtraCardsByPlayer = Record<string, ExtraCardsForPlayer>;
+
+/**
  * Remote-control card. Rendered by our own `ll-remote-card` LitElement (see
- * src/strategies/cards/remoteCard.ts). A single interactive card — the user
- * picks a room then a media player, and the button pad targets that player via
- * universal `media_player.*` services (with a conditional d-pad backed by a
- * companion `remote.*` entity). The selection is remembered in `localStorage`.
- * Takes no config of its own.
+ * src/strategies/cards/remoteCard.ts). Controls a single known media player
+ * entity — no picker logic. The entity is supplied via config (set by the
+ * strategy or hand-authored YAML); when omitted the card renders an empty
+ * state prompting the user to select a device via the companion picker card.
  */
 export interface RemoteCard extends LovelaceCardConfig {
     type: 'custom:ll-remote-card';
+    /** The media_player entity_id this card controls. */
+    entity?: string;
     grid_options?: GridOptions;
+}
+
+/**
+ * Remote view element config. Rendered by our own `ll-remote-view` LitElement.
+ * Combines a picker card + remote card and dynamically injects extra cards
+ * for the active player from `extra_cards_for_media_player`.
+ */
+export interface RemoteViewConfig {
+    extra_cards_for_media_player?: ExtraCardsByPlayer;
+}
+
+/**
+ * Card shell for `ll-remote-view`. Used by `buildRemoteView` to embed the
+ * view element inside a sections grid — not intended for hand-authoring.
+ */
+export interface RemoteViewCard extends LovelaceCardConfig {
+    type: 'custom:ll-remote-view';
+    extra_cards_for_media_player?: ExtraCardsByPlayer;
 }
 
 /**
@@ -247,6 +286,7 @@ export type StrategyCard =
     | MediaControlCard
     | DomainSummaryCard
     | RemoteCard
+    | RemoteViewCard
     | TileCard
     | ThermostatCard
     | PictureEntityCard;
@@ -403,6 +443,11 @@ export interface DashboardStrategyConfig extends LovelaceStrategyConfig {
      * objects are passed through unchanged.
      */
     badges?: (string | Record<string, unknown>)[];
+    /**
+     * Config passed through verbatim to the `ll-remote-view` element, which
+     * renders the Remote subview. See `RemoteViewConfig` for the shape.
+     */
+    remote?: RemoteViewConfig;
 }
 
 /**

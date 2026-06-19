@@ -1,20 +1,18 @@
 /**
- * `ll-remote-card` — our own interactive remote-control LitElement.
+ * `ll-remote-card` — interactive remote-control LitElement for a single
+ * media player entity.
  *
- * Unlike the summary/subview cards (which only assemble config), this is a
- * single stateful card: the user picks a room, then a media player in that room,
- * and the button pad targets that player. The chosen player is remembered in
- * `localStorage` and restored (and validated against `hass.states`) on load.
- *
- * Buttons map to universal `media_player.*` services so they work for any
- * player. A directional d-pad is rendered only when a companion `remote.*`
- * entity resolves for the player's device (media_player has no native d-pad);
- * those buttons dispatch `remote.send_command`.
+ * The card is entity-driven: the player is supplied via the `entity` property
+ * (set by `ll-remote-view` from localStorage, or hand-authored in YAML config).
+ * When no entity is set the card renders an empty prompt. The companion
+ * `remote.*` entity is resolved automatically from the player's device, and
+ * the d-pad is shown only when a known key-map exists for that remote's
+ * integration.
  *
  * Conventions (docs/UI_and_Lit_Standards.md): no experimental decorators —
- * reactive members via static `properties` + `declare`, defaults set in the
- * constructor; guarded registration; theme tokens only; `shouldUpdate` gates the
- * hot `hass` path; all derivation lives in remoteControls.ts so render stays pure.
+ * reactive members via static `properties` + `declare`, defaults in the
+ * constructor; guarded registration; theme tokens only; `shouldUpdate` gates
+ * the hot `hass` path; all derivation lives in remoteControls.ts.
  */
 
 import { LitElement, html, css, nothing } from 'lit';
@@ -22,24 +20,17 @@ import type { PropertyValues, TemplateResult } from 'lit';
 import { repeat } from 'lit/directives/repeat.js';
 import type { HomeAssistant, RemoteCard as RemoteCardConfig } from '../../types/cards.js';
 import {
-    OTHER_AREA,
-    areaOfPlayer,
-    buildRoomOptions,
     entityName,
-    getPlayersInRoom,
     getRemoteKeyMap,
-    getRemoteMediaPlayers,
     mediaProgress,
     nowPlaying,
-    readLastPlayer,
     resolveCompanionRemote,
     supportsBrowseMedia,
     supportsSelectSource,
     supportsVolumeMute,
     supportsVolumeSet,
-    writeLastPlayer,
 } from './remoteControls.js';
-import type { PickerOption, RemoteKeyMap } from './remoteControls.js';
+import type { RemoteKeyMap } from './remoteControls.js';
 
 /** D-pad cells keyed by `RemoteKeyMap` slot; a cell renders only when mapped. */
 type DpadKey = 'up' | 'down' | 'left' | 'right' | 'ok';
@@ -63,34 +54,24 @@ export class RemoteCard extends LitElement {
     static properties = {
         hass: { attribute: false },
         _config: { state: true },
-        _room: { state: true },
-        _player: { state: true },
+        /**
+         * The media_player entity_id to control. Set by the parent view from
+         * localStorage, or by hand-authored config via `setConfig`. Reactive so
+         * the card re-renders when the view swaps the active player.
+         */
+        entity: { attribute: false },
     };
 
     declare hass: HomeAssistant;
     private declare _config: RemoteCardConfig;
-    private declare _room: string;
-    private declare _player: string;
-
-    /** True once we've attempted the one-time localStorage restore. */
-    private _restored = false;
-
-    /**
-     * Derived picker options, recomputed in `willUpdate` (not render). Cached so
-     * the change handlers can resolve a selection by index — `ha-select` versions
-     * differ in whether they expose the value via `ev.detail.value`, the select's
-     * `.value`, or only `ev.detail.index`, so we fall back through all three.
-     */
-    private _rooms: PickerOption[] = [];
-    private _players: PickerOption[] = [];
+    declare entity: string;
 
     /** Ticks the progress bar forward while media is playing. */
     private _progressTimer?: ReturnType<typeof setInterval>;
 
     constructor() {
         super();
-        this._room = '';
-        this._player = '';
+        this.entity = '';
     }
 
     disconnectedCallback(): void {
@@ -98,13 +79,8 @@ export class RemoteCard extends LitElement {
         this._stopProgressTimer();
     }
 
-    /**
-     * Run a 1s timer only while the selected player is playing timed media, so
-     * the progress bar advances between state pushes. Started/stopped from
-     * `updated` based on the current state.
-     */
     private _syncProgressTimer(): void {
-        const state = this._player ? this.hass?.states?.[this._player] : undefined;
+        const state = this.entity ? this.hass?.states?.[this.entity] : undefined;
         const ticking = state?.state === 'playing' && Number(state.attributes?.media_duration) > 0;
         if (ticking && !this._progressTimer) {
             this._progressTimer = setInterval(() => this.requestUpdate(), 1000);
@@ -124,51 +100,25 @@ export class RemoteCard extends LitElement {
         this._syncProgressTimer();
     }
 
-    /** Lovelace calls this with the card config. The remote card takes none. */
     setConfig(config: RemoteCardConfig): void {
         this._config = config ?? { type: 'custom:ll-remote-card' };
+        // Allow entity to be baked into hand-authored YAML config.
+        if (config?.entity && !this.entity) {
+            this.entity = config.entity;
+        }
     }
 
     static getStubConfig(): RemoteCardConfig {
         return { type: 'custom:ll-remote-card' };
     }
 
-    /**
-     * Runs before render (so it can mutate reactive state and keep render pure):
-     *  1. one-time restore of the remembered player, validated against
-     *     `hass.states` — a stale id (player removed) falls back to the empty
-     *     picker;
-     *  2. recompute the cached room/player option lists when hass or the chosen
-     *     room changes.
-     */
-    protected willUpdate(changed: PropertyValues): void {
-        if (!this._restored && this.hass) {
-            this._restored = true;
-            const stored = readLastPlayer();
-            if (stored && this.hass.states?.[stored]) {
-                this._player = stored;
-                this._room = areaOfPlayer(this.hass, stored) ?? OTHER_AREA;
-            }
-        }
-        if (this.hass && (changed.has('hass') || changed.has('_room') || this._rooms.length === 0)) {
-            this._rooms = buildRoomOptions(this.hass);
-            this._players = getPlayersInRoom(this.hass, this._room);
-        }
-    }
-
-    /**
-     * Gate the hot `hass` path. Re-render on config/selection changes; on a hass
-     * tick only when the selected player or its companion remote changed
-     * reference (§4.3). Before restore, or with no player chosen, the picker may
-     * need to reflect newly-available players, so we allow the render.
-     */
     protected shouldUpdate(changed: PropertyValues): boolean {
-        if (changed.has('_config') || changed.has('_room') || changed.has('_player')) return true;
+        if (changed.has('_config') || changed.has('entity')) return true;
         if (changed.has('hass')) {
             const old = changed.get('hass') as HomeAssistant | undefined;
-            if (!old || !this._restored || !this._player) return true;
-            const watched = [this._player, resolveCompanionRemote(this.hass, this._player)].filter((id): id is string =>
-                Boolean(id)
+            if (!old || !this.entity) return true;
+            const watched = [this.entity, resolveCompanionRemote(this.hass, this.entity)].filter(
+                (id): id is string => Boolean(id)
             );
             return watched.some((id) => old.states?.[id] !== this.hass.states?.[id]);
         }
@@ -178,59 +128,27 @@ export class RemoteCard extends LitElement {
     protected render() {
         if (!this.hass) return nothing;
 
-        const rooms = this._rooms;
-        const players = this._players;
-        const state = this._player ? this.hass.states?.[this._player] : undefined;
+        const state = this.entity ? this.hass.states?.[this.entity] : undefined;
 
         return html`
             <ha-card>
-                <div class="pickers">
-                    <div class="picker-field">
-                        <span class="picker-label">Room</span>
-                        <ha-area-picker
-                            class="picker-control"
-                            .label=${''}
-                            .hass=${this.hass}
-                            .value=${this._room}
-                            .areaFilter=${this._areaFilter}
-                            @value-changed=${this._onRoomSelected}
-                        ></ha-area-picker>
-                    </div>
-                    <div class="picker-field">
-                        <span class="picker-label">Device</span>
-                        <ha-entity-picker
-                            class="picker-control"
-                            .label=${''}
-                            .hass=${this.hass}
-                            .value=${this._player}
-                            .includeEntities=${players.map((player) => player.id)}
-                            .includeDomains=${['media_player']}
-                            ?disabled=${!this._room}
-                            @value-changed=${this._onEntitySelected}
-                        ></ha-entity-picker>
-                    </div>
-                </div>
                 ${state ? this._renderPad(state) : this._renderEmpty()}
             </ha-card>
         `;
     }
 
     private _renderEmpty() {
-        return html`<div class="empty">Pick a room and a device to start controlling it.</div>`;
+        return html`<div class="empty">Select a device to start controlling it.</div>`;
     }
 
     private _renderPad(state: { state: string; attributes: Record<string, unknown> }) {
         const isPlaying = state.state === 'playing';
         const isOff = state.state === 'off' || state.state === 'standby' || state.state === 'unavailable';
-        // The real mute flag drives the toggle; the icon also reads as muted when
-        // the volume is at 0, since that is silent in practice.
         const mutedFlag = Boolean(state.attributes.is_volume_muted);
         const showMuted = mutedFlag || state.attributes.volume_level === 0;
         const sources = (state.attributes.source_list as string[] | undefined) ?? [];
         const currentSource = (state.attributes.source as string | undefined) ?? '';
-        const companion = resolveCompanionRemote(this.hass, this._player);
-        // Only show the d-pad when we have a defined key map for the companion
-        // remote's integration; otherwise its commands would be rejected.
+        const companion = resolveCompanionRemote(this.hass, this.entity);
         const keyMap = companion ? getRemoteKeyMap(this.hass, companion) : null;
 
         return html`
@@ -238,11 +156,11 @@ export class RemoteCard extends LitElement {
                 ${this._iconButton('mdi:power', 'Power', () => this._media('toggle'), {
                     active: !isOff,
                 })}
-                <span class="name" title=${entityName(this.hass, this._player)}>
-                    ${entityName(this.hass, this._player)}
+                <span class="name" title=${entityName(this.hass, this.entity)}>
+                    ${entityName(this.hass, this.entity)}
                 </span>
                 ${supportsBrowseMedia(state)
-                    ? this._iconButton('mdi:play-box-multiple', 'Browse media', () => this._fireMoreInfo(this._player))
+                    ? this._iconButton('mdi:play-box-multiple', 'Browse media', () => this._fireMoreInfo(this.entity))
                     : html`<span class="spacer"></span>`}
             </div>
 
@@ -288,11 +206,6 @@ export class RemoteCard extends LitElement {
         `;
     }
 
-    /**
-     * Now-playing header: cover art + title/subtitle + a progress bar — mirroring
-     * the built-in media-control card so the remote shows what's playing. Renders
-     * nothing when there is no media (no art and no title).
-     */
     private _renderNowPlaying(state: { state: string; attributes: Record<string, unknown> }) {
         const np = nowPlaying(state);
         if (!np.image && !np.title) return nothing;
@@ -345,7 +258,6 @@ export class RemoteCard extends LitElement {
         `;
     }
 
-    /** A focusable, keyboard-operable icon button. */
     private _iconButton(
         icon: string,
         label: string,
@@ -367,20 +279,6 @@ export class RemoteCard extends LitElement {
 
     // --- selection handlers ------------------------------------------------
 
-    /**
-     * Resolve the chosen value from an `ha-select` `selected` event for builds
-     * that surface it directly (`ev.detail.value` or the element's `.value`). The
-     * mwc-era select exposes neither here — that path is covered by the per-item
-     * `@click` (see `_pick`), so we deliberately do NOT index-map here: doing so
-     * would mutate state synchronously on mwc and prevent the menu from closing.
-     */
-    private _selectValue(ev: Event): string {
-        const detail = (ev as CustomEvent).detail as { value?: unknown } | undefined;
-        if (typeof detail?.value === 'string' && detail.value) return detail.value;
-        const target = ev.target as { value?: unknown } | null;
-        return typeof target?.value === 'string' ? target.value : '';
-    }
-
     private _pickValue(ev: Event): string {
         const detail = (ev as CustomEvent).detail as { value?: unknown } | undefined;
         if (detail && 'value' in detail) {
@@ -390,67 +288,12 @@ export class RemoteCard extends LitElement {
         return typeof target?.value === 'string' ? target.value : '';
     }
 
-    /**
-     * Run a selection one tick later. Selecting from an `ha-select` menu mutates
-     * our reactive state, which re-renders the select's light-DOM children; doing
-     * that synchronously inside the item's click interrupts mwc-select's own
-     * close cycle and leaves the menu open. Deferring lets the menu finish
-     * closing before we re-render.
-     */
-    private _pick(fn: () => void): void {
-        window.setTimeout(fn, 0);
-    }
-
-    private _areaFilter = (area: { area_id?: string | null }): boolean => {
-        if (!area?.area_id) return false;
-
-        const roomId = area.area_id;
-        if (roomId === OTHER_AREA) return false;
-
-        return getRemoteMediaPlayers(this.hass).some((entity) => {
-            const entityArea = areaOfPlayer(this.hass, entity.entity_id);
-            return entityArea === roomId;
-        });
-    };
-
-    private _selectRoom(id: string): void {
-        if (!id || id === this._room) return;
-
-        const isValidRoom = this._areaFilter({ area_id: id } as { area_id?: string | null });
-        if (!isValidRoom) {
-            this._room = '';
-            this._player = '';
-            return;
-        }
-
-        this._room = id;
-        this._player = '';
-    }
-
-    private _selectPlayer(id: string): void {
-        if (!id || id === this._player) return;
-        this._player = id;
-        writeLastPlayer(id);
-    }
-
     private _selectSource(source: string): void {
         if (!source) return;
-        const current = this.hass.states?.[this._player]?.attributes?.source;
+        const current = this.hass.states?.[this.entity]?.attributes?.source;
         if (source === current) return;
         this._media('select_source', { source });
     }
-
-    private _onRoomSelected = (ev: Event): void => {
-        this._selectRoom(this._pickValue(ev));
-    };
-
-    private _onPlayerSelected = (ev: Event): void => {
-        this._selectPlayer(this._pickValue(ev));
-    };
-
-    private _onEntitySelected = (ev: Event): void => {
-        this._selectPlayer(this._pickValue(ev));
-    };
 
     private _onSourceSelected = (ev: Event): void => {
         this._selectSource(this._pickValue(ev));
@@ -458,11 +301,10 @@ export class RemoteCard extends LitElement {
 
     // --- service calls -----------------------------------------------------
 
-    /** Call a `media_player.*` service against the selected player. */
     private _media(service: string, data: Record<string, unknown> = {}): void {
-        if (!this._player) return;
+        if (!this.entity) return;
 
-        const state = this.hass.states?.[this._player];
+        const state = this.hass.states?.[this.entity];
         const hasFeatureBits = Object.prototype.hasOwnProperty.call(state?.attributes ?? {}, 'supported_features');
 
         if (service === 'volume_mute' && hasFeatureBits && !supportsVolumeMute(state)) return;
@@ -470,22 +312,16 @@ export class RemoteCard extends LitElement {
             return;
         if (service === 'select_source' && hasFeatureBits && !supportsSelectSource(state)) return;
 
-        this.hass.callService?.('media_player', service, { entity_id: this._player, ...data });
+        this.hass.callService?.('media_player', service, { entity_id: this.entity, ...data });
     }
 
-    /** Send a platform-specific key via the companion remote's `remote.send_command`. */
     private _command(command: string | undefined): void {
         if (!command) return;
-        const companion = resolveCompanionRemote(this.hass, this._player);
+        const companion = resolveCompanionRemote(this.hass, this.entity);
         if (!companion) return;
         this.hass.callService?.('remote', 'send_command', { entity_id: companion, command });
     }
 
-    /**
-     * Open the player's more-info dialog — HA's media browser and the full
-     * source/controls live there. HA convention: a composed, bubbling
-     * `hass-more-info` event with the entity id.
-     */
     private _fireMoreInfo(entityId: string): void {
         this.dispatchEvent(new CustomEvent('hass-more-info', { bubbles: true, composed: true, detail: { entityId } }));
     }
@@ -496,8 +332,6 @@ export class RemoteCard extends LitElement {
             width: 100%;
         }
         ha-card {
-            /* On larger viewports, give the remote a wider centered footprint.
-               On mobile, it should span the section width completely. */
             width: 100%;
             min-width: 320px;
             margin: 0 auto;
@@ -507,26 +341,6 @@ export class RemoteCard extends LitElement {
             gap: 16px;
         }
 
-        .pickers {
-            display: flex;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-        .picker-field {
-            flex: 1 1 320px;
-            min-width: 0;
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-        }
-        .picker-label {
-            font-size: 0.875rem;
-            font-weight: 500;
-            color: var(--primary-text-color, #212121);
-        }
-        .picker-control {
-            width: 100%;
-        }
         .empty {
             color: var(--secondary-text-color, #727272);
             font-size: 0.9rem;
@@ -548,8 +362,6 @@ export class RemoteCard extends LitElement {
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        /* Balances the topline (power left, name centred, browse right) when the
-           player does not support browsing and the browse button is absent. */
         .spacer {
             flex: 0 0 44px;
         }
@@ -669,11 +481,6 @@ export class RemoteCard extends LitElement {
             color: var(--text-primary-color, #fff);
         }
     `;
-}
-
-/** Keep mwc-select's bubbling `closed` event from escaping the card. */
-function stopBubble(ev: Event): void {
-    ev.stopPropagation();
 }
 
 if (!customElements.get('ll-remote-card')) {
