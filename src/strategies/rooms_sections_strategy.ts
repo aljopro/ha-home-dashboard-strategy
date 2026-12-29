@@ -131,7 +131,9 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
         ),
     ];
 
-    const areaCards = buildAreaCardsSection(filteredAreas, basePath);
+    const visibleAreaIds = new Set(filteredAreas.map((area) => area.area_id));
+    const orderedAreas = Object.values(hass.areas ?? {}).filter((area) => visibleAreaIds.has(area.area_id));
+    const areaCards = buildAreaCardsSection(orderedAreas, basePath, Object.values(hass.floors ?? {}));
 
     // Step 3: Build per-area views
 

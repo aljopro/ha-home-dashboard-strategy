@@ -35,7 +35,8 @@ describe('buildRemoteView', () => {
 
     it('produces an empty ll-remote-view card when no config is supplied', () => {
         const view = buildRemoteView();
-        const card = view.sections?.[0].cards[0] as Record<string, unknown>;
-        expect(card.extra_cards_for_media_player).toBeUndefined();
+        const card = view.sections?.[0].cards[0];
+        expect(card).toMatchObject({ type: 'custom:ll-remote-view' });
+        expect(card).not.toHaveProperty('extra_cards_for_media_player');
     });
 });

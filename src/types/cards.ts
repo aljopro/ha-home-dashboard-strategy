@@ -4,7 +4,7 @@
  * Reference: https://github.com/home-assistant/frontend/blob/dev/src/panels/lovelace/types.ts
  */
 
-import { EntityRegistry, DeviceRegistry, AreaRegistry, HassStates } from "./core";
+import { EntityRegistry, DeviceRegistry, AreaRegistry, HassStates, Floor } from "./core";
 
 // ============================================================================
 // Action & Navigation Types
@@ -52,6 +52,7 @@ export interface HeadingCard extends LovelaceCardConfig {
     type: 'heading';
     heading: string;
     heading_style?: 'title' | 'subtitle';
+    icon?: string;
 }
 
 // ============================================================================
@@ -356,6 +357,7 @@ export interface HomeAssistant {
     entities?: EntityRegistry;
     devices?: DeviceRegistry;
     areas?: AreaRegistry;
+    floors?: Record<string, Floor>;
     states?: HassStates;
     panelUrl?: string;
     localize?: (key: string, options?: Record<string, unknown>) => string;

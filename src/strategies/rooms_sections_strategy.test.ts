@@ -36,6 +36,28 @@ describe('generateViews function', () => {
     });
 });
 
+describe('home area ordering', () => {
+    it('uses registry order rather than entity name order', async () => {
+        const hass: HomeAssistant = {
+            entities: {
+                'light.first': { entity_id: 'light.first', device_id: 'd1', name: 'A light' },
+                'light.second': { entity_id: 'light.second', device_id: 'd2', name: 'Z light' },
+            },
+            devices: { d1: { id: 'd1', area_id: 'first' }, d2: { id: 'd2', area_id: 'second' } },
+            areas: { second: { area_id: 'second', name: 'Second', floor_id: 'floor' }, first: { area_id: 'first', name: 'First', floor_id: 'floor' } },
+            floors: { floor: { floor_id: 'floor', name: 'Floor' } },
+            states: { 'light.first': { state: 'on', attributes: {} }, 'light.second': { state: 'on', attributes: {} } },
+        };
+        const result = await generateViews({ type: 'x' }, hass);
+        const home = result.views[0];
+        expect(home && 'sections' in home).toBe(true);
+        if (!home || !('sections' in home)) throw new Error('Missing home sections');
+        const cards = (home.sections ?? []).flatMap((section) => section.cards);
+        expect(cards.filter((card) => card.type === 'area').map((card) => 'area' in card && card.area))
+            .toEqual(['second', 'first']);
+    });
+});
+
 describe('generated view strategy refs', () => {
     function refs(views: any[]) {
         return views.filter((v) => v.strategy).map((v) => ({ path: v.path, type: v.strategy.type }));

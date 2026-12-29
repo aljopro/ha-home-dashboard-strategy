@@ -24,6 +24,7 @@ describe('areaCards', () => {
             expect(result.display_type).toBe('picture');
             expect(result.features_position).toBe('bottom');
             expect(result.navigation_path).toBe('/living_room');
+            expect(result.grid_options).toEqual({ columns: 6, rows: 3 });
         });
 
         it('includes area-controls feature', () => {
@@ -60,7 +61,7 @@ describe('areaCards', () => {
                 { area_id: 'bedroom', name: 'Bedroom' },
             ];
 
-            const result = buildAreaCardsSection(areas, '');
+            const result = buildAreaCardsSection(areas, '', []);
 
             expect(result[0]).toMatchObject({
                 type: 'heading',
@@ -68,9 +69,8 @@ describe('areaCards', () => {
                 heading_style: 'title',
             });
             expect(result.length).toBe(3); // heading + 2 area cards
-            // Areas are sorted alphabetically, so Bedroom comes before Living Room
-            expect(result[1]).toMatchObject({ type: 'area', area: 'bedroom' });
-            expect(result[2]).toMatchObject({ type: 'area', area: 'living_room' });
+            expect(result[1]).toMatchObject({ type: 'area', area: 'living_room' });
+            expect(result[2]).toMatchObject({ type: 'area', area: 'bedroom' });
         });
 
         it('filters out default area', () => {
@@ -79,7 +79,7 @@ describe('areaCards', () => {
                 { area_id: 'living_room', name: 'Living Room' },
             ];
 
-            const result = buildAreaCardsSection(areas, '');
+            const result = buildAreaCardsSection(areas, '', []);
 
             const areaCards = result.filter((c) => 'area' in c);
             expect(areaCards).toHaveLength(1);
@@ -92,24 +92,30 @@ describe('areaCards', () => {
                 { area_id: 'valid', name: 'Valid Area' },
             ];
 
-            const result = buildAreaCardsSection(areas, '');
+            const result = buildAreaCardsSection(areas, '', []);
 
             const areaCards = result.filter((c) => 'area' in c);
             expect(areaCards).toHaveLength(1);
             expect(areaCards[0]).toMatchObject({ area: 'valid' });
         });
 
-        it('sorts areas alphabetically', () => {
+        it('groups floors and areas in registry order and keeps unassigned and orphaned areas', () => {
             const areas: Area[] = [
-                { area_id: 'c', name: 'Zebra' },
-                { area_id: 'a', name: 'Apple' },
-                { area_id: 'b', name: 'Banana' },
+                { area_id: 'z', name: 'Zebra', floor_id: 'lower' },
+                { area_id: 'b', name: 'Banana', floor_id: 'upper' },
+                { area_id: 'a', name: 'Apple', floor_id: 'upper' },
+                { area_id: 'orphan', name: 'Orphan', floor_id: 'missing' },
+                { area_id: 'free', name: 'Free' },
             ];
+            const result = buildAreaCardsSection(areas, '', [
+                { floor_id: 'upper', name: 'Upper', icon: 'mdi:home' },
+                { floor_id: 'lower', name: 'Lower' },
+                { floor_id: 'empty', name: 'Empty' },
+            ]);
 
-            const result = buildAreaCardsSection(areas, '');
-
-            const areaCards = result.filter((c) => 'area' in c) as any[];
-            expect(areaCards.map((c) => c.area)).toEqual(['a', 'b', 'c']);
+            expect(result.map((card) => 'heading' in card ? card.heading : 'area' in card ? card.area : null))
+                .toEqual(['Upper', 'b', 'a', 'Lower', 'z', 'Areas', 'orphan', 'free']);
+            expect(result[0]).toMatchObject({ icon: 'mdi:home' });
         });
     });
 

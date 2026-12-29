@@ -10,6 +10,13 @@ export interface Area {
     area_id: string;
     name: string;
     icon?: string;
+    floor_id?: string | null;
+}
+
+export interface Floor {
+    floor_id: string;
+    name: string;
+    icon?: string | null;
 }
 
 /**
