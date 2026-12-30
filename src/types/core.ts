@@ -111,6 +111,7 @@ export interface Device {
     id: string;
     area_id?: string;
     name?: string;
+    name_by_user?: string | null;
     model?: string;
     manufacturer?: string;
     disabled_by?: string | null;

@@ -123,9 +123,12 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     });
 
     // Step 2: Build area cards for home view
+    const matchedContexts = new Set(filteredEntityContexts);
     const filteredAreas = [
         ...new Set(
-            filteredEntityContexts
+            entityContexts
+                .filter((context) => !excludedEntities.includes(context.entity.entity_id))
+                .filter((context) => !context.entity.entity_category || context.entity.entity_category === 'none' || matchedContexts.has(context))
                 .map((entityContexts) => entityContexts.area)
                 .filter((area) => area !== null) as Area[]
         ),
@@ -134,6 +137,16 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const visibleAreaIds = new Set(filteredAreas.map((area) => area.area_id));
     const orderedAreas = Object.values(hass.areas ?? {}).filter((area) => visibleAreaIds.has(area.area_id));
     const areaCards = buildAreaCardsSection(orderedAreas, basePath, Object.values(hass.floors ?? {}));
+    areaCards.push({
+        type: 'tile',
+        entity: 'zone.home',
+        name: 'Other Devices',
+        icon: 'mdi:devices',
+        vertical: true,
+        hide_state: true,
+        tap_action: { action: 'navigate', navigation_path: `${basePath ? `/${basePath}` : ''}/other-devices` },
+        grid_options: { columns: 6, rows: 2 },
+    });
 
     // Step 3: Build per-area views
 
@@ -273,6 +286,12 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
             mediaPlayersView,
             maintenanceView,
             remoteView,
+            {
+                title: 'Other Devices',
+                path: 'other-devices',
+                subview: true,
+                strategy: { type: 'home-other-devices' },
+            },
         ],
     };
 }

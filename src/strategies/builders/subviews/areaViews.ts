@@ -71,6 +71,40 @@ export function buildAreaView(
     const areaId = area.area_id;
     const areaTitle = area.name;
     const domainCards = buildAreaDomainCards(entityContexts, hass, area, domains);
+    const displayed = new Set(domainCards.flatMap((card) => card.entities ?? []));
+    const otherDevices = new Map<string, { name: string; entities: string[] }>();
+
+    for (const context of entityContexts) {
+        const { entity, device } = context;
+        if (context.area?.area_id !== areaId || displayed.has(entity.entity_id) ||
+            entity.hidden || entity.hidden_by || entity.disabled_by ||
+            (entity.entity_category && entity.entity_category !== 'none')) continue;
+
+        let group = otherDevices.get(device.id);
+        if (!group) {
+            group = { name: device.name_by_user || device.name || 'Unnamed device', entities: [] };
+            otherDevices.set(device.id, group);
+        }
+        group.entities.push(entity.entity_id);
+    }
+
+    const sections: NonNullable<SectionsView['sections']> = [{
+        type: 'grid',
+        column_span: 2,
+        columns: 2,
+        cards: domainCards as StrategyCard[],
+    }];
+    if (otherDevices.size) {
+        sections.push({ type: 'grid', column_span: 2, cards: [
+            { type: 'heading', heading: 'Other Devices', heading_style: 'title' },
+        ] });
+        for (const group of otherDevices.values()) {
+            sections.push({ type: 'grid', cards: [
+                { type: 'heading', heading: group.name },
+                ...group.entities.map((entity) => ({ type: 'tile' as const, entity })),
+            ] });
+        }
+    }
 
     return {
         title: areaTitle,
@@ -78,14 +112,7 @@ export function buildAreaView(
         type: 'sections',
         max_columns: 2,
         subview: true,
-        sections: [
-            {
-                type: 'grid',
-                column_span: 2,
-                columns: 2,
-                cards: domainCards as StrategyCard[],
-            },
-        ],
+        sections,
     };
 }
 

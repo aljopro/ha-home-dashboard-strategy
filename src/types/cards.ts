@@ -188,6 +188,8 @@ export interface TileCard extends LovelaceCardConfig {
     name?: string;
     icon?: string;
     color?: string;
+    vertical?: boolean;
+    hide_state?: boolean;
     features?: TileCardFeature[];
     tap_action?: ActionConfig;
     grid_options?: GridOptions;
