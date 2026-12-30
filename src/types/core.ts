@@ -10,6 +10,13 @@ export interface Area {
     area_id: string;
     name: string;
     icon?: string;
+    floor_id?: string | null;
+}
+
+export interface Floor {
+    floor_id: string;
+    name: string;
+    icon?: string | null;
 }
 
 /**
@@ -104,6 +111,7 @@ export interface Device {
     id: string;
     area_id?: string;
     name?: string;
+    name_by_user?: string | null;
     model?: string;
     manufacturer?: string;
     disabled_by?: string | null;

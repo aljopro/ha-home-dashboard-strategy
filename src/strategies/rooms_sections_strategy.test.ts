@@ -36,6 +36,67 @@ describe('generateViews function', () => {
     });
 });
 
+describe('Other Devices', () => {
+    it('ends the Home view with a tile linked to the native device subview', async () => {
+        const result = await generateViews({ type: 'x' }, {
+            entities: {}, devices: {}, areas: {}, states: {}, panelUrl: 'dashboard-devices',
+        });
+        const home = result.views[0];
+        if (!home || !('sections' in home)) throw new Error('Missing home sections');
+        const sections = home.sections ?? [];
+        expect(sections[sections.length - 1].cards).toMatchObject([
+            { type: 'heading', heading: 'Other Devices' },
+            {
+                type: 'tile', entity: 'zone.home', name: 'Devices',
+                tap_action: { action: 'navigate', navigation_path: '/dashboard-devices/other-devices' },
+            },
+        ]);
+        expect(result.views.find((view) => view.path === 'other-devices')).toMatchObject({
+            subview: true, strategy: { type: 'home-other-devices' },
+        });
+    });
+});
+
+describe('areas with other devices', () => {
+    it('includes an area whose only visible primary entity is outside the usual domains', async () => {
+        const hass: HomeAssistant = {
+            entities: { 'sensor.toner': { entity_id: 'sensor.toner', device_id: 'printer' } },
+            devices: { printer: { id: 'printer', area_id: 'office' } },
+            areas: { office: { area_id: 'office', name: 'Office' } },
+            states: { 'sensor.toner': { state: '90', attributes: {} } },
+            panelUrl: 'home',
+        };
+        const result = await generateViews({ type: 'x' }, hass);
+        expect(result.views.find((view) => view.path === 'office')).toBeDefined();
+        const home = result.views[0];
+        if (!home || !('sections' in home)) throw new Error('Missing home sections');
+        expect((home.sections ?? []).flatMap((section) => section.cards))
+            .toEqual(expect.arrayContaining([expect.objectContaining({ type: 'area', area: 'office' })]));
+    });
+});
+
+describe('home area ordering', () => {
+    it('uses registry order rather than entity name order', async () => {
+        const hass: HomeAssistant = {
+            entities: {
+                'light.first': { entity_id: 'light.first', device_id: 'd1', name: 'A light' },
+                'light.second': { entity_id: 'light.second', device_id: 'd2', name: 'Z light' },
+            },
+            devices: { d1: { id: 'd1', area_id: 'first' }, d2: { id: 'd2', area_id: 'second' } },
+            areas: { second: { area_id: 'second', name: 'Second', floor_id: 'floor' }, first: { area_id: 'first', name: 'First', floor_id: 'floor' } },
+            floors: { floor: { floor_id: 'floor', name: 'Floor' } },
+            states: { 'light.first': { state: 'on', attributes: {} }, 'light.second': { state: 'on', attributes: {} } },
+        };
+        const result = await generateViews({ type: 'x' }, hass);
+        const home = result.views[0];
+        expect(home && 'sections' in home).toBe(true);
+        if (!home || !('sections' in home)) throw new Error('Missing home sections');
+        const cards = (home.sections ?? []).flatMap((section) => section.cards);
+        expect(cards.filter((card) => card.type === 'area').map((card) => 'area' in card && card.area))
+            .toEqual(['second', 'first']);
+    });
+});
+
 describe('generated view strategy refs', () => {
     function refs(views: any[]) {
         return views.filter((v) => v.strategy).map((v) => ({ path: v.path, type: v.strategy.type }));
@@ -62,7 +123,7 @@ describe('generated view strategy refs', () => {
         const result = await generateViews({ type: 'x' }, hass);
 
         const types = refs(result.views as any[]).map((r) => r.type);
-        types.forEach((t) => expect(t.startsWith('custom:')).toBe(true));
+        types.filter((t) => t !== 'home-other-devices').forEach((t) => expect(t.startsWith('custom:')).toBe(true));
         expect(types).toContain('custom:home-lights');
         expect(types).toContain('custom:home-media-players');
         expect(types).toContain('custom:home-area');

@@ -65,7 +65,7 @@ describe('buildWeatherCard', () => {
             entity: 'weather.home',
             label: 'Weather',
             icon: 'mdi:weather-partly-cloudy',
-            grid_options: { columns: 12 },
+            grid_options: { columns: 6, rows: 1 },
         });
         // default (no tap_action) → card falls back to the entity's more-info
         expect(card?.tap_action).toBeUndefined();

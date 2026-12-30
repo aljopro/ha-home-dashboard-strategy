@@ -40,7 +40,7 @@ export function buildSummaryCard(
         label,
         icon,
         navigation_path: navigationPath,
-        grid_options: { columns: 12 },
+        grid_options: { columns: 6, rows: 1 },
     };
     if (SUMMARY_COLORS[domain]) {
         card.color = SUMMARY_COLORS[domain];

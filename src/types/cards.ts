@@ -4,7 +4,7 @@
  * Reference: https://github.com/home-assistant/frontend/blob/dev/src/panels/lovelace/types.ts
  */
 
-import { EntityRegistry, DeviceRegistry, AreaRegistry, HassStates } from "./core";
+import { EntityRegistry, DeviceRegistry, AreaRegistry, HassStates, Floor } from "./core";
 
 // ============================================================================
 // Action & Navigation Types
@@ -52,6 +52,8 @@ export interface HeadingCard extends LovelaceCardConfig {
     type: 'heading';
     heading: string;
     heading_style?: 'title' | 'subtitle';
+    icon?: string;
+    tap_action?: ActionConfig;
 }
 
 // ============================================================================
@@ -148,6 +150,13 @@ export interface DomainSummaryCard extends LovelaceCardConfig {
     icon?: string;
     /** Optional accent color for the icon (CSS color or theme var). */
     color?: string;
+    /**
+     * Static subtitle override. When set, it is rendered verbatim instead of the
+     * computed domain aggregate / entity summary — used by the Remote entry card,
+     * which has no meaningful domain aggregate of its own. Avoids coupling the
+     * summary card to the remote's localStorage selection (see FEATURES "Remote").
+     */
+    subtitle?: string;
     /** Dashboard path navigated to on tap, e.g. "/lovelace/lights". */
     navigation_path?: string;
     /**
@@ -156,7 +165,7 @@ export interface DomainSummaryCard extends LovelaceCardConfig {
      * entity's more-info.
      */
     tap_action?: ActionConfig;
-    grid_options?: { columns?: number };
+    grid_options?: GridOptions;
 }
 
 /**
@@ -180,6 +189,8 @@ export interface TileCard extends LovelaceCardConfig {
     name?: string;
     icon?: string;
     color?: string;
+    vertical?: boolean;
+    hide_state?: boolean;
     features?: TileCardFeature[];
     tap_action?: ActionConfig;
     grid_options?: GridOptions;
@@ -218,6 +229,58 @@ export interface PictureEntityCard extends LovelaceCardConfig {
 }
 
 /**
+ * Extra Lovelace cards to inject into the remote view when a specific media
+ * player is active. Keyed by `entity_id`; the value is an array of arbitrary
+ * card configs (anything HA can render).
+ *
+ * Example (in strategy config, passed through to ll-remote-view):
+ *   extra_cards_for_media_player:
+ *     media_player.living_room_sony_xr_65x90k:
+ *       cards:
+ *         - type: tile
+ *           entity: select.ai_sync_box_strip_hdmi_source
+ *           features:
+ *             - type: select-options
+ */
+export interface ExtraCardsForPlayer {
+    cards: LovelaceCardConfig[];
+}
+
+export type ExtraCardsByPlayer = Record<string, ExtraCardsForPlayer>;
+
+/**
+ * Remote-control card. Rendered by our own `ll-remote-card` LitElement (see
+ * src/strategies/cards/remoteCard.ts). Controls a single known media player
+ * entity — no picker logic. The entity is supplied via config (set by the
+ * strategy or hand-authored YAML); when omitted the card renders an empty
+ * state prompting the user to select a device via the companion picker card.
+ */
+export interface RemoteCard extends LovelaceCardConfig {
+    type: 'custom:ll-remote-card';
+    /** The media_player entity_id this card controls. */
+    entity?: string;
+    grid_options?: GridOptions;
+}
+
+/**
+ * Remote view element config. Rendered by our own `ll-remote-view` LitElement.
+ * Combines a picker card + remote card and dynamically injects extra cards
+ * for the active player from `extra_cards_for_media_player`.
+ */
+export interface RemoteViewConfig {
+    extra_cards_for_media_player?: ExtraCardsByPlayer;
+}
+
+/**
+ * Card shell for `ll-remote-view`. Used by `buildRemoteView` to embed the
+ * view element inside a sections grid — not intended for hand-authoring.
+ */
+export interface RemoteViewCard extends LovelaceCardConfig {
+    type: 'custom:ll-remote-view';
+    extra_cards_for_media_player?: ExtraCardsByPlayer;
+}
+
+/**
  * Union type of all supported card types in this strategy.
  */
 export type StrategyCard =
@@ -226,6 +289,8 @@ export type StrategyCard =
     | EntitiesCard
     | MediaControlCard
     | DomainSummaryCard
+    | RemoteCard
+    | RemoteViewCard
     | TileCard
     | ThermostatCard
     | PictureEntityCard;
@@ -295,11 +360,23 @@ export interface HomeAssistant {
     entities?: EntityRegistry;
     devices?: DeviceRegistry;
     areas?: AreaRegistry;
+    floors?: Record<string, Floor>;
     states?: HassStates;
     panelUrl?: string;
     localize?: (key: string, options?: Record<string, unknown>) => string;
     /** Send a WebSocket command and await the response. Used for usage_prediction etc. */
     callWS?: <T>(message: Record<string, unknown>) => Promise<T>;
+    /**
+     * Call a Home Assistant service. Mirrors the frontend's `hass.callService`
+     * signature; `serviceData` may carry `entity_id`. Used by interactive cards
+     * (e.g. ll-remote-card) to drive media_player / remote services.
+     */
+    callService?: (
+        domain: string,
+        service: string,
+        serviceData?: Record<string, unknown>,
+        target?: HassServiceTarget
+    ) => Promise<unknown>;
     /** HA core config, including the list of loaded integration components. */
     config?: {
         components?: string[];
@@ -371,6 +448,11 @@ export interface DashboardStrategyConfig extends LovelaceStrategyConfig {
      * objects are passed through unchanged.
      */
     badges?: (string | Record<string, unknown>)[];
+    /**
+     * Config passed through verbatim to the `ll-remote-view` element, which
+     * renders the Remote subview. See `RemoteViewConfig` for the shape.
+     */
+    remote?: RemoteViewConfig;
 }
 
 /**

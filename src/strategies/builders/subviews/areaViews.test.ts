@@ -112,6 +112,37 @@ describe('areaViews', () => {
     });
 
     describe('buildAreaView', () => {
+        it('groups remaining visible primary entities by device without duplicating domain cards', () => {
+            const area: Area = { area_id: 'office', name: 'Office' };
+            const otherArea: Area = { area_id: 'bedroom', name: 'Bedroom' };
+            const contexts = [
+                makeEntityContext('light.office', area),
+                makeEntityContext('sensor.toner', area),
+                makeEntityContext('sensor.paper', area),
+                makeEntityContext('sensor.hidden', area),
+                makeEntityContext('sensor.diagnostic', area),
+                makeEntityContext('sensor.other_room', otherArea),
+            ];
+            contexts[1].device = { id: 'printer', name: 'Printer' };
+            contexts[2].device = { id: 'printer', name: 'Printer' };
+            contexts[3].entity.hidden = true;
+            contexts[4].entity.entity_category = 'diagnostic';
+            const hass = makeMinimalHass(contexts.map((ctx) => ({
+                entityId: ctx.entity.entity_id, areaId: ctx.area?.area_id,
+            })));
+            const result = buildAreaView(hass, area, contexts, mockDomains);
+            expect(result.sections?.slice(1)).toEqual([
+                { type: 'grid', column_span: 2, cards: [{ type: 'heading', heading: 'Other Devices', heading_style: 'title' }] },
+                { type: 'grid', cards: [
+                    { type: 'heading', heading: 'Printer', tap_action: {
+                        action: 'navigate', navigation_path: '/config/devices/device/printer',
+                    } },
+                    { type: 'tile', entity: 'sensor.toner' },
+                    { type: 'tile', entity: 'sensor.paper' },
+                ] },
+            ]);
+        });
+
         it('builds area view with domain cards section', () => {
             const area: Area = { area_id: 'living_room', name: 'Living Room' };
             const hass = makeMinimalHass([

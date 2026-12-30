@@ -13,6 +13,7 @@
 
 import type {
     DashboardStrategyConfig,
+    DomainSummaryCard,
     HomeAssistant,
     LovelaceConfig,
     LoveLaceDashboardStrategy,
@@ -20,6 +21,7 @@ import type {
 
 import {
     filterEntitiesByDomainAndExclusions,
+    hasDomain,
     normalizeFilterArray,
     sortEntitiesAlphabetically,
 } from './builders/entities/entityFilters.js';
@@ -51,6 +53,7 @@ import './views/homeClimateView.js';
 import './views/homeSecurityView.js';
 import './views/homeMediaPlayersView.js';
 import './views/homeMaintenanceView.js';
+import './views/homeRemoteView.js';
 import './views/homeAreaView.js';
 
 const SUGGESTED_LIMIT = 8;
@@ -120,15 +123,20 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     });
 
     // Step 2: Build area cards for home view
+    const matchedContexts = new Set(filteredEntityContexts);
     const filteredAreas = [
         ...new Set(
-            filteredEntityContexts
+            entityContexts
+                .filter((context) => !excludedEntities.includes(context.entity.entity_id))
+                .filter((context) => !context.entity.entity_category || context.entity.entity_category === 'none' || matchedContexts.has(context))
                 .map((entityContexts) => entityContexts.area)
                 .filter((area) => area !== null) as Area[]
         ),
     ];
 
-    const areaCards = buildAreaCardsSection(filteredAreas, basePath);
+    const visibleAreaIds = new Set(filteredAreas.map((area) => area.area_id));
+    const orderedAreas = Object.values(hass.areas ?? {}).filter((area) => visibleAreaIds.has(area.area_id));
+    const areaCards = buildAreaCardsSection(orderedAreas, basePath, Object.values(hass.floors ?? {}));
 
     // Step 3: Build per-area views
 
@@ -191,6 +199,16 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
         },
     };
 
+    const remoteView = {
+        title: 'Remote',
+        path: 'remote',
+        subview: true,
+        strategy: {
+            type: 'custom:home-remote',
+            ...(config.remote ? { remote: config.remote } : {}),
+        },
+    };
+
     // Step 5: Build summary cards. Maintenance (gated on having any items) and
     // Weather (gated on a weather entity) are appended after the entity-domain
     // summaries, mirroring HA's Summaries order. Weather has no subview.
@@ -198,10 +216,25 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const maintenanceCard = hasMaintenanceItems(hass)
         ? buildSummaryCard('maintenance', 'Maintenance', 'mdi:wrench', `${pathPrefix}/maintenance`)
         : null;
+    // Remote entry: gated on having any media player. Uses a static subtitle
+    // (not a domain aggregate or color) so the entry stays decoupled from the
+    // remote card's localStorage selection — see FEATURES "Remote View".
+    const remoteCard: DomainSummaryCard | null = hasDomain(allEntityIds, 'media_player')
+        ? {
+              type: 'custom:ll-domain-summary-card',
+              domain: 'media_player',
+              label: 'Remote',
+              icon: 'mdi:remote',
+              subtitle: 'Tap to pick a device',
+              navigation_path: `${pathPrefix}/remote`,
+              grid_options: { columns: 6, rows: 1 },
+          }
+        : null;
     const weatherCard = buildWeatherCard(hass, config.weather);
     const summaryCards = [
         ...buildSummaryCards(allEntityIds, basePath),
         ...(maintenanceCard ? [maintenanceCard] : []),
+        ...(remoteCard ? [remoteCard] : []),
         ...(weatherCard ? [weatherCard] : []),
     ];
 
@@ -226,7 +259,20 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const favoritesSection = buildFavoritesSection(combinedEntityIds);
     const summarySection = buildSummarySection(summaryCards);
     const areaCardsSection = buildAreaCardsGridSection(areaCards);
-    const homeViewSections = [favoritesSection, summarySection, areaCardsSection].filter(
+    const otherDevicesSection = buildAreaCardsGridSection([
+        { type: 'heading', heading: 'Other Devices', heading_style: 'title' },
+        {
+            type: 'tile',
+            entity: 'zone.home',
+            name: 'Devices',
+            icon: 'mdi:devices',
+            vertical: true,
+            hide_state: true,
+            tap_action: { action: 'navigate', navigation_path: `${basePath ? `/${basePath}` : ''}/other-devices` },
+            grid_options: { columns: 6, rows: 2 },
+        },
+    ]);
+    const homeViewSections = [favoritesSection, summarySection, areaCardsSection, otherDevicesSection].filter(
         (s) => s !== null
     );
 
@@ -234,7 +280,22 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const homeView = buildHomeView(homeViewSections as Parameters<typeof buildHomeView>[0], config);
 
     return {
-        views: [homeView, ...areaViews, lightsView, climateView, securityView, mediaPlayersView, maintenanceView],
+        views: [
+            homeView,
+            ...areaViews,
+            lightsView,
+            climateView,
+            securityView,
+            mediaPlayersView,
+            maintenanceView,
+            remoteView,
+            {
+                title: 'Other Devices',
+                path: 'other-devices',
+                subview: true,
+                strategy: { type: 'home-other-devices' },
+            },
+        ],
     };
 }
 
