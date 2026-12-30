@@ -137,16 +137,6 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const visibleAreaIds = new Set(filteredAreas.map((area) => area.area_id));
     const orderedAreas = Object.values(hass.areas ?? {}).filter((area) => visibleAreaIds.has(area.area_id));
     const areaCards = buildAreaCardsSection(orderedAreas, basePath, Object.values(hass.floors ?? {}));
-    areaCards.push({
-        type: 'tile',
-        entity: 'zone.home',
-        name: 'Other Devices',
-        icon: 'mdi:devices',
-        vertical: true,
-        hide_state: true,
-        tap_action: { action: 'navigate', navigation_path: `${basePath ? `/${basePath}` : ''}/other-devices` },
-        grid_options: { columns: 6, rows: 2 },
-    });
 
     // Step 3: Build per-area views
 
@@ -269,7 +259,20 @@ export async function generateViews(config: DashboardStrategyConfig, hass: HomeA
     const favoritesSection = buildFavoritesSection(combinedEntityIds);
     const summarySection = buildSummarySection(summaryCards);
     const areaCardsSection = buildAreaCardsGridSection(areaCards);
-    const homeViewSections = [favoritesSection, summarySection, areaCardsSection].filter(
+    const otherDevicesSection = buildAreaCardsGridSection([
+        { type: 'heading', heading: 'Other Devices', heading_style: 'title' },
+        {
+            type: 'tile',
+            entity: 'zone.home',
+            name: 'Devices',
+            icon: 'mdi:devices',
+            vertical: true,
+            hide_state: true,
+            tap_action: { action: 'navigate', navigation_path: `${basePath ? `/${basePath}` : ''}/other-devices` },
+            grid_options: { columns: 6, rows: 2 },
+        },
+    ]);
+    const homeViewSections = [favoritesSection, summarySection, areaCardsSection, otherDevicesSection].filter(
         (s) => s !== null
     );
 

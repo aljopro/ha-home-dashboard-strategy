@@ -53,6 +53,7 @@ export interface HeadingCard extends LovelaceCardConfig {
     heading: string;
     heading_style?: 'title' | 'subtitle';
     icon?: string;
+    tap_action?: ActionConfig;
 }
 
 // ============================================================================

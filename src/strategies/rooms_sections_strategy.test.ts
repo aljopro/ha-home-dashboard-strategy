@@ -43,11 +43,14 @@ describe('Other Devices', () => {
         });
         const home = result.views[0];
         if (!home || !('sections' in home)) throw new Error('Missing home sections');
-        const cards = (home.sections ?? []).flatMap((section) => section.cards);
-        expect(cards[cards.length - 1]).toMatchObject({
-            type: 'tile', entity: 'zone.home', name: 'Other Devices',
-            tap_action: { action: 'navigate', navigation_path: '/dashboard-devices/other-devices' },
-        });
+        const sections = home.sections ?? [];
+        expect(sections[sections.length - 1].cards).toMatchObject([
+            { type: 'heading', heading: 'Other Devices' },
+            {
+                type: 'tile', entity: 'zone.home', name: 'Devices',
+                tap_action: { action: 'navigate', navigation_path: '/dashboard-devices/other-devices' },
+            },
+        ]);
         expect(result.views.find((view) => view.path === 'other-devices')).toMatchObject({
             subview: true, strategy: { type: 'home-other-devices' },
         });

@@ -98,9 +98,11 @@ export function buildAreaView(
         sections.push({ type: 'grid', column_span: 2, cards: [
             { type: 'heading', heading: 'Other Devices', heading_style: 'title' },
         ] });
-        for (const group of otherDevices.values()) {
+        for (const [deviceId, group] of otherDevices) {
             sections.push({ type: 'grid', cards: [
-                { type: 'heading', heading: group.name },
+                { type: 'heading', heading: group.name, tap_action: {
+                    action: 'navigate', navigation_path: `/config/devices/device/${deviceId}`,
+                } },
                 ...group.entities.map((entity) => ({ type: 'tile' as const, entity })),
             ] });
         }

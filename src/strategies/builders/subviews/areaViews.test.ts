@@ -134,7 +134,9 @@ describe('areaViews', () => {
             expect(result.sections?.slice(1)).toEqual([
                 { type: 'grid', column_span: 2, cards: [{ type: 'heading', heading: 'Other Devices', heading_style: 'title' }] },
                 { type: 'grid', cards: [
-                    { type: 'heading', heading: 'Printer' },
+                    { type: 'heading', heading: 'Printer', tap_action: {
+                        action: 'navigate', navigation_path: '/config/devices/device/printer',
+                    } },
                     { type: 'tile', entity: 'sensor.toner' },
                     { type: 'tile', entity: 'sensor.paper' },
                 ] },
